@@ -227,6 +227,20 @@ struct dzn_physical_device {
    bool support_a4b4g4r4;
 };
 
+/* Whether host-visible memory can be write-back instead of write-combined. */
+static inline bool
+dzn_physical_device_host_write_back(const struct dzn_physical_device *pdev)
+{
+#ifndef _WIN32
+   /* WSL maps write-combined memory at ~12 MB/s, write-back is fine on UMA.
+    * Upstream only uses write-back with CacheCoherentUMA; a UMA GPU that does
+    * not snoop CPU caches could read stale uploads. Intel iGPUs snoop.
+    * TODO: find out why the Arc B390 reports UMA but not CacheCoherentUMA. */
+   if (pdev->architecture.UMA)
+      return true;
+#endif
+   return pdev->architecture.CacheCoherentUMA;
+}
 D3D12_FEATURE_DATA_FORMAT_SUPPORT
 dzn_physical_device_get_format_support(struct dzn_physical_device *pdev,
                                        VkFormat format,
