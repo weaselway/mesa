@@ -3091,6 +3091,8 @@ dzn_device_memory_create(struct dzn_device *device,
    VkExternalMemoryHandleTypeFlags export_flags = 0;
    HANDLE import_handle = NULL;
    const wchar_t *import_name = NULL;
+   /* Not import_handle != NULL: on Linux it is an fd, and 0 is valid. */
+   bool imported = false;
    bool imported_from_d3d11 = false;
    bool must_ignore_allocation_size = false;
    void *host_pointer = NULL;
@@ -3134,6 +3136,7 @@ dzn_device_memory_create(struct dzn_device *device,
          }
          import_handle = imp->handle;
          import_name = imp->name;
+         imported = true;
          break;
       }
       case VK_STRUCTURE_TYPE_EXPORT_MEMORY_WIN32_HANDLE_INFO_KHR:
@@ -3158,6 +3161,7 @@ dzn_device_memory_create(struct dzn_device *device,
             return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
          }
          import_handle = (HANDLE)(intptr_t)imp->fd;
+         imported = true;
          break;
       }
 #endif
@@ -3302,7 +3306,7 @@ dzn_device_memory_create(struct dzn_device *device,
 #else
       goto cleanup;
 #endif
-   } else if (import_handle || import_name) {
+   } else if (imported || import_name) {
       error = VK_ERROR_INVALID_EXTERNAL_HANDLE;
 #ifdef _WIN32
       HANDLE handle_from_name = NULL;
@@ -3487,6 +3491,12 @@ dzn_device_memory_create(struct dzn_device *device,
       }
 #endif
    }
+
+#ifndef _WIN32
+   /* A successful fd import takes ownership; D3D12 keeps its own reference. */
+   if (imported)
+      close((int)(intptr_t)import_handle);
+#endif
 
    *out = dzn_device_memory_to_handle(mem);
    return VK_SUCCESS;
