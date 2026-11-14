@@ -1906,7 +1906,7 @@ copy_back_fake_so_target(struct d3d12_context *ctx, unsigned i,
    d3d12_compute_transform_key copy_key;
    memset(&copy_key, 0, sizeof(copy_key));
    copy_key.type = d3d12_compute_transform_type::fake_so_buffer_copy_back;
-   copy_key.fake_so_buffer_copy_back.stride = ctx->gfx_pipeline_state.so_info.stride[i];
+   copy_key.fake_so_buffer_copy_back.stride = ctx->gfx_pipeline_state.so_info.stride[i] * 4;
    for (unsigned j = 0; j < ctx->gfx_pipeline_state.so_info.num_outputs; ++j) {
       auto& output = ctx->gfx_pipeline_state.so_info.output[j];
       if (output.output_buffer != i)
@@ -1930,7 +1930,8 @@ copy_back_fake_so_target(struct d3d12_context *ctx, unsigned i,
 
    ctx->base.bind_compute_state(&ctx->base, cs_count);
 
-   ctx->transform_state_vars[0] = ctx->gfx_pipeline_state.so_info.stride[i];
+   /* so_info strides are in dwords, the transforms work in bytes */
+   ctx->transform_state_vars[0] = ctx->gfx_pipeline_state.so_info.stride[i] * 4;
    ctx->transform_state_vars[1] = ctx->fake_so_buffer_factor;
 
    pipe_shader_buffer new_cs_ssbos[3];
