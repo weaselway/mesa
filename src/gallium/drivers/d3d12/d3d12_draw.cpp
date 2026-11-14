@@ -858,6 +858,7 @@ update_draw_indirect_with_sysvals(struct d3d12_context *ctx,
 
 static enum d3d12_indirect_transform_result
 update_draw_auto(struct d3d12_context *ctx,
+   const struct pipe_draw_info *dinfo,
    const struct pipe_draw_indirect_info **indirect_inout,
    struct pipe_draw_indirect_info *indirect_out)
 {
@@ -885,6 +886,7 @@ update_draw_auto(struct d3d12_context *ctx,
 
    ctx->transform_state_vars[0] = ctx->gfx_pipeline_state.ves->strides[0];
    ctx->transform_state_vars[1] = 0;
+   ctx->transform_state_vars[2] = dinfo->instance_count;
 
    pipe_shader_buffer new_cs_ssbo;
    new_cs_ssbo.buffer = target->fill_buffer;
@@ -1003,7 +1005,7 @@ d3d12_draw_vbo(struct pipe_context *pctx,
    refresh_sub_rect_views(ctx, 0, D3D12_GFX_SHADER_STAGES - 1);
 
    enum d3d12_indirect_transform_result draw_auto_res =
-      update_draw_auto(ctx, &indirect, &patched_indirect);
+      update_draw_auto(ctx, dinfo, &indirect, &patched_indirect);
    enum d3d12_indirect_transform_result indirect_sysvals_res =
       draw_auto_res == D3D12_INDIRECT_TRANSFORM_NONE ?
       update_draw_indirect_with_sysvals(ctx, dinfo, drawid_offset, &indirect, &patched_indirect) :
