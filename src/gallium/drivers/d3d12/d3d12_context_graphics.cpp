@@ -1734,7 +1734,8 @@ d3d12_set_shader_buffers(struct pipe_context *pctx,
          slot->buffer_offset = buffers[i].buffer_offset;
          slot->buffer_size = buffers[i].buffer_size;
          util_range_add(new_buf, &d3d12_resource(new_buf)->valid_buffer_range,
-                        buffers[i].buffer_offset, buffers[i].buffer_size);
+                        buffers[i].buffer_offset,
+                        buffers[i].buffer_offset + buffers[i].buffer_size);
       } else {
          pipe_resource_reference(&slot->buffer, NULL);
          memset(slot, 0, sizeof(*slot));
@@ -1810,7 +1811,7 @@ d3d12_set_shader_images(struct pipe_context *pctx,
       d3d12_update_bind_count(ctx, shader, d3d12_resource(slot->resource),
                               d3d12_resource(new_res), D3D12_RESOURCE_BINDING_TYPE_IMAGE);
 
-      ctx->image_view_emulation_formats[shader][i] = PIPE_FORMAT_NONE;
+      ctx->image_view_emulation_formats[shader][start_slot + i] = PIPE_FORMAT_NONE;
       if (new_res) {
          pipe_resource_reference(&slot->resource, new_res);
          *slot = images[i];
@@ -1821,12 +1822,13 @@ d3d12_set_shader_images(struct pipe_context *pctx,
              d3d12_get_typeless_format(images[i].format) !=
              d3d12_get_typeless_format(new_res->format)) {
             /* Can't use D3D casting, have to use shader lowering instead */
-            ctx->image_view_emulation_formats[shader][i] =
+            ctx->image_view_emulation_formats[shader][start_slot + i] =
                get_shader_image_emulation_format(new_res->format);
          }
          if (new_res->target == PIPE_BUFFER) {
             util_range_add(new_res, &d3d12_resource(new_res)->valid_buffer_range,
-                           images[i].u.buf.offset, images[i].u.buf.size);
+                           images[i].u.buf.offset,
+                           images[i].u.buf.offset + images[i].u.buf.size);
          }
       } else {
          pipe_resource_reference(&slot->resource, NULL);
