@@ -84,6 +84,8 @@ spirv_caps = {
    .PhysicalStorageBufferAddresses = true,
    .VariablePointersStorageBuffer = true,
    .VariablePointers = true,
+   .VulkanMemoryModel = true,
+   .VulkanMemoryModelDeviceScope = true,
 };
 
 static const struct spirv_to_nir_options
