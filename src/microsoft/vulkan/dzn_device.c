@@ -152,6 +152,7 @@ dzn_physical_device_get_extensions(struct dzn_physical_device *pdev)
       .KHR_maintenance1                      = true,
       .KHR_maintenance2                      = true,
       .KHR_maintenance3                      = true,
+      .KHR_maintenance4                      = true,
       .KHR_multiview                         = true,
       .KHR_relaxed_block_layout              = true,
       .KHR_sampler_mirror_clamp_to_edge      = true,
@@ -873,7 +874,7 @@ dzn_physical_device_get_features(const struct dzn_physical_device *pdev,
       .shaderZeroInitializeWorkgroupMemory = true,
       .dynamicRendering                   = true,
       .shaderIntegerDotProduct            = true,
-      .maintenance4                       = false,
+      .maintenance4                       = true,
       .shaderExpectAssume                 = true,
 
       .vertexAttributeInstanceRateDivisor = true,
@@ -898,6 +899,16 @@ dzn_physical_device_get_properties(const struct dzn_physical_device *pdev,
    const uint32_t max_sampler_descs =
       pdev->options19.MaxSamplerDescriptorHeapSizeWithStaticSamplers;
    const uint32_t max_uab_descs = MAX2(max_view_descs, max_sampler_descs);
+   /* According to the spec, the maximum D3D12 resource size is
+    * min(max(128MB, 0.25f * (amount of dedicated VRAM)), 2GB),
+    * but the limit actually depends on the max(system_ram, VRAM) not
+    * just the VRAM.
+    */
+   const uint64_t max_resource_size =
+      CLAMP(MAX2(pdev->desc.dedicated_video_memory,
+                 pdev->desc.dedicated_system_memory +
+                 pdev->desc.shared_system_memory) / 4,
+            128ull * 1024 * 1024, 2ull * 1024 * 1024 * 1024);
 
    VkPhysicalDeviceType devtype = VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
    if (pdev->desc.is_warp)
@@ -1053,16 +1064,8 @@ dzn_physical_device_get_properties(const struct dzn_physical_device *pdev,
        * layout is within D3D12 descriptor heap bounds.
        */
       .maxPerSetDescriptors = 1024,
-      /* According to the spec, the maximum D3D12 resource size is
-       * min(max(128MB, 0.25f * (amount of dedicated VRAM)), 2GB),
-       * but the limit actually depends on the max(system_ram, VRAM) not
-       * just the VRAM.
-       */
-      .maxMemoryAllocationSize =
-         CLAMP(MAX2(pdev->desc.dedicated_video_memory,
-                    pdev->desc.dedicated_system_memory +
-                    pdev->desc.shared_system_memory) / 4,
-               128ull * 1024 * 1024, 2ull * 1024 * 1024 * 1024),
+      .maxMemoryAllocationSize = max_resource_size,
+      .maxBufferSize = max_resource_size,
       .subgroupSupportedOperations = VK_SUBGROUP_FEATURE_BASIC_BIT |
                                      VK_SUBGROUP_FEATURE_BALLOT_BIT |
                                      VK_SUBGROUP_FEATURE_VOTE_BIT |
@@ -4097,6 +4100,29 @@ dzn_GetBufferMemoryRequirements2(VkDevice dev,
          break;
       }
    }
+}
+
+VKAPI_ATTR void VKAPI_CALL
+dzn_GetDeviceBufferMemoryRequirements(VkDevice _device,
+                                      const VkDeviceBufferMemoryRequirements *pInfo,
+                                      VkMemoryRequirements2 *pMemoryRequirements)
+{
+   VK_FROM_HANDLE(dzn_device, device, _device);
+   VkBuffer buffer;
+
+   /* Buffers don't own D3D12 resources before binding, a temporary one is cheap. */
+   if (dzn_buffer_create(device, pInfo->pCreateInfo, NULL, &buffer) != VK_SUCCESS) {
+      memset(&pMemoryRequirements->memoryRequirements, 0,
+             sizeof(pMemoryRequirements->memoryRequirements));
+      return;
+   }
+
+   const VkBufferMemoryRequirementsInfo2 info = {
+      .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_REQUIREMENTS_INFO_2,
+      .buffer = buffer,
+   };
+   dzn_GetBufferMemoryRequirements2(_device, &info, pMemoryRequirements);
+   dzn_buffer_destroy(dzn_buffer_from_handle(buffer), NULL);
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
