@@ -3404,6 +3404,14 @@ dzn_device_memory_create(struct dzn_device *device,
       }
    }
 
+   /* A shared committed depth/stencil resource stays compressed in the
+    * COMMON layout on Intel, and the importer reads the raw compressed data.
+    * A placed resource on a shared heap does not have that problem, so give
+    * opaque exports of those images a heap like suballocated memory. */
+   if (image && export_flags == opaque_external_flag &&
+       vk_format_is_depth_or_stencil(image->vk.format))
+      image = NULL;
+
    const VkMemoryType *mem_type =
       &pdevice->memory.memoryTypes[pAllocateInfo->memoryTypeIndex];
 
@@ -3544,10 +3552,14 @@ dzn_device_memory_create(struct dzn_device *device,
          import_handle = handle_from_name;
       }
 #endif
+      hr = E_FAIL;
       if (image || buffer)
          hr = ID3D12Device_OpenSharedHandle(device->dev, import_handle, &IID_ID3D12Resource, (void **)&mem->dedicated_res);
-      else
+      /* A dedicated allocation may still come as a heap, see above. */
+      if (FAILED(hr)) {
+         mem->dedicated_res = NULL;
          hr = ID3D12Device_OpenSharedHandle(device->dev, import_handle, &IID_ID3D12Heap, (void **)&mem->heap);
+      }
 #ifdef _WIN32
       if (handle_from_name)
          CloseHandle(handle_from_name);
@@ -3555,7 +3567,7 @@ dzn_device_memory_create(struct dzn_device *device,
       if (FAILED(hr))
          goto cleanup;
 
-      if (image || buffer) {
+      if (mem->dedicated_res) {
          /* Verify compatibility */
          D3D12_RESOURCE_DESC desc = dzn_ID3D12Resource_GetDesc(mem->dedicated_res);
          D3D12_HEAP_PROPERTIES opened_props = { 0 };
