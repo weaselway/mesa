@@ -51,10 +51,10 @@ vlVaBeginPicture(VADriverContextP ctx, VAContextID context_id, VASurfaceID rende
    if (!drv)
       return VA_STATUS_ERROR_INVALID_CONTEXT;
 
-   mtx_lock(&drv->mutex);
+   mtx_lock(&vl_va_mutex);
    context = vlVaLookupContext(drv, context_id);
    if (!context || context->lost) {
-      mtx_unlock(&drv->mutex);
+      mtx_unlock(&vl_va_mutex);
       return VA_STATUS_ERROR_INVALID_CONTEXT;
    }
 
@@ -66,7 +66,7 @@ vlVaBeginPicture(VADriverContextP ctx, VAContextID context_id, VASurfaceID rende
    surf = vlVaLookupSurface(drv, render_target);
    vlVaGetSurfaceBuffer(drv, surf);
    if (!surf || !surf->buffer) {
-      mtx_unlock(&drv->mutex);
+      mtx_unlock(&vl_va_mutex);
       return VA_STATUS_ERROR_INVALID_SURFACE;
    }
 
@@ -106,7 +106,7 @@ vlVaBeginPicture(VADriverContextP ctx, VAContextID context_id, VASurfaceID rende
    context->have_slice_params = false;
    context->proc.dst_surface = NULL;
 
-   mtx_unlock(&drv->mutex);
+   mtx_unlock(&vl_va_mutex);
    return VA_STATUS_SUCCESS;
 }
 
@@ -137,22 +137,22 @@ vlVaRenderPicture(VADriverContextP ctx, VAContextID context_id, VABufferID *buff
    if (!drv)
       return VA_STATUS_ERROR_INVALID_CONTEXT;
 
-   mtx_lock(&drv->mutex);
+   mtx_lock(&vl_va_mutex);
    context = vlVaLookupContext(drv, context_id);
    if (!context || context->lost) {
-      mtx_unlock(&drv->mutex);
+      mtx_unlock(&vl_va_mutex);
       return VA_STATUS_ERROR_INVALID_CONTEXT;
    }
 
    if (!context->target_id) {
-      mtx_unlock(&drv->mutex);
+      mtx_unlock(&vl_va_mutex);
       return VA_STATUS_ERROR_OPERATION_FAILED;
    }
 
    for (i = 0; i < num_buffers && vaStatus == VA_STATUS_SUCCESS; ++i) {
       vlVaBuffer *buf = vlVaLookupBuffer(drv, buffers[i]);
       if (!buf) {
-         mtx_unlock(&drv->mutex);
+         mtx_unlock(&vl_va_mutex);
          return VA_STATUS_ERROR_INVALID_BUFFER;
       }
 
@@ -194,7 +194,7 @@ vlVaRenderPicture(VADriverContextP ctx, VAContextID context_id, VABufferID *buff
       util_dynarray_clear(&context->bs.sizes);
    }
 
-   mtx_unlock(&drv->mutex);
+   mtx_unlock(&vl_va_mutex);
 
    return vaStatus;
 }
@@ -245,15 +245,15 @@ vlVaEndPicture(VADriverContextP ctx, VAContextID context_id)
    if (!drv)
       return VA_STATUS_ERROR_INVALID_CONTEXT;
 
-   mtx_lock(&drv->mutex);
+   mtx_lock(&vl_va_mutex);
    context = vlVaLookupContext(drv, context_id);
    if (!context || !context->decoder || context->lost) {
-      mtx_unlock(&drv->mutex);
+      mtx_unlock(&vl_va_mutex);
       return VA_STATUS_ERROR_INVALID_CONTEXT;
    }
 
    if (!context->target_id) {
-      mtx_unlock(&drv->mutex);
+      mtx_unlock(&vl_va_mutex);
       return VA_STATUS_ERROR_OPERATION_FAILED;
    }
 
@@ -261,7 +261,7 @@ vlVaEndPicture(VADriverContextP ctx, VAContextID context_id)
    context->target_id = 0;
 
    if (context->needs_begin_frame) {
-      mtx_unlock(&drv->mutex);
+      mtx_unlock(&vl_va_mutex);
       return VA_STATUS_ERROR_OPERATION_FAILED;
    }
 
@@ -271,7 +271,7 @@ vlVaEndPicture(VADriverContextP ctx, VAContextID context_id)
    surf = vlVaLookupSurface(drv, output_id);
    vlVaGetSurfaceBuffer(drv, surf);
    if (!surf || !surf->buffer) {
-      mtx_unlock(&drv->mutex);
+      mtx_unlock(&vl_va_mutex);
       return VA_STATUS_ERROR_INVALID_SURFACE;
    }
 
@@ -283,7 +283,7 @@ vlVaEndPicture(VADriverContextP ctx, VAContextID context_id)
       *out_target = surf->buffer;
 
    if ((bool)(surf->templat.bind & PIPE_BIND_PROTECTED) != context->desc.base.protected_playback) {
-      mtx_unlock(&drv->mutex);
+      mtx_unlock(&vl_va_mutex);
       return VA_STATUS_ERROR_INVALID_SURFACE;
    }
 
@@ -393,7 +393,7 @@ out:
       vlVaHandleDeviceReset(drv);
       ret = VA_STATUS_ERROR_INVALID_CONTEXT;
    }
-   mtx_unlock(&drv->mutex);
+   mtx_unlock(&vl_va_mutex);
    return ret;
 }
 
