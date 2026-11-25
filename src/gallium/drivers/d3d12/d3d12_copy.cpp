@@ -215,7 +215,7 @@ copy_subregion_no_barriers(struct d3d12_context *ctx,
                 D3D12_PROGRAMMABLE_SAMPLE_POSITIONS_TIER_NOT_SUPPORTED ||
                 (!util_format_is_depth_or_stencil(dst->base.b.format) &&
                  !util_format_is_depth_or_stencil(src->base.b.format) &&
-                  dst->base.b.nr_samples == src->base.b.nr_samples));
+                  MAX2(dst->base.b.nr_samples, 1) == MAX2(src->base.b.nr_samples, 1)));
 
          ctx->cmdlist->CopyTextureRegion(&dst_loc, dstx, dsty, dst_z,
                                          &src_loc, NULL);
@@ -234,7 +234,7 @@ copy_subregion_no_barriers(struct d3d12_context *ctx,
                  D3D12_PROGRAMMABLE_SAMPLE_POSITIONS_TIER_NOT_SUPPORTED ||
                  (!util_format_is_depth_or_stencil(dst->base.b.format) &&
                   !util_format_is_depth_or_stencil(src->base.b.format))) &&
-                dst->base.b.nr_samples == src->base.b.nr_samples);
+                MAX2(dst->base.b.nr_samples, 1) == MAX2(src->base.b.nr_samples, 1));
 
          ctx->cmdlist->CopyTextureRegion(&dst_loc, dstx, dsty, dst_z,
                                          &src_loc, &src_box);
