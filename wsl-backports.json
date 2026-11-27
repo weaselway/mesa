@@ -14,6 +14,11 @@
       "sha": "bcee60efb5778986b2cb8b3f4dc691bd17d12021",
       "subject": "dzn: Expose fullDrawIndexUint32",
       "replaces": "dzn: expose fullDrawIndexUint32"
+    },
+    {
+      "sha": "6a5238d2e879b11f7a670e95deffd46240facc79",
+      "subject": "dzn: Fix pooled descriptor set vk_object_base lifecycle",
+      "why": "26.3.1 lacks it; mesa-26.2.8 has it"
     }
   ],
   "skip": []
