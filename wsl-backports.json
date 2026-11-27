@@ -49,6 +49,11 @@
       "sha": "6cd33b7f68ee04c5270215591b2d29535af291bd",
       "subject": "vulkan/wsi: Preserve the swapchain image type",
       "why": "26.3.1 lacks it; mesa-26.2.8 has it"
+    },
+    {
+      "sha": "c9bb3ee508eb4917c63b5437804d074464388aaa",
+      "subject": "dzn: Grow shader-visible CBV/SRV/UAV descriptor heaps geometrically",
+      "why": "26.3.1 lacks it; mesa-26.2.8 has it"
     }
   ],
   "skip": []
