@@ -39,6 +39,11 @@
       "sha": "a96104ad7786eacd8c14ef1792b4fddeb372f535",
       "subject": "dzn: Fix collect_buffer barriers around vkCmdCopyQueryPoolResults",
       "why": "26.3.1 lacks it; mesa-26.2.8 has it"
+    },
+    {
+      "sha": "72685168c8824b3771a2a5e3d08822786893c324",
+      "subject": "frontends/va: parse VP9 chroma delta-q in spec order",
+      "why": "26.3.1 lacks it; mesa-26.2.8 has it"
     }
   ],
   "skip": []
