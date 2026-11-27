@@ -109,6 +109,11 @@
       "sha": "6469795b0993d20fe39bbcea2f80bfbb56469937",
       "subject": "d3d12: Check blit view formats in resolve_supported()",
       "why": "26.3.1 lacks it; mesa-26.2.8 has it"
+    },
+    {
+      "sha": "03d3c304679964879a663bc5225aa4310a8b1046",
+      "subject": "d3d12: Support R8G8B8X8_SRGB and B8G8R8X8_SRGB formats",
+      "why": "26.3.1 lacks it; mesa-26.2.8 has it"
     }
   ],
   "skip": []
