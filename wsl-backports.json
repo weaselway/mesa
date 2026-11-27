@@ -99,6 +99,11 @@
       "sha": "9af70221b4737560e842867d0843fa4b7166f987",
       "subject": "vl/proc,va/postproc: Wire flush on vl_proc and flush in vlVaPostProc",
       "why": "26.3.1 lacks it; mesa-26.2.8 has it"
+    },
+    {
+      "sha": "be909f5694db1ac2fd6dcef6bc80f5d56c9922b3",
+      "subject": "d3d12/video_proc: Use get_resources() instead of casting pipe_video_buffer",
+      "why": "26.3.1 lacks it; mesa-26.2.8 has it"
     }
   ],
   "skip": []
