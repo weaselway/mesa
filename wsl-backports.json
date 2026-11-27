@@ -24,6 +24,11 @@
       "sha": "2f05f23c4c2abfa756483c097ab191fc94a22820",
       "subject": "va: Fix VP9 frame header length when parsing bitstream",
       "why": "26.3.1 lacks it; mesa-26.2.8 has it"
+    },
+    {
+      "sha": "99f97f0e4ce016f79e7b46573f580592ff2e5681",
+      "subject": "dzn: Free the enhanced barrier allocation base",
+      "why": "26.3.1 lacks it; mesa-26.2.8 has it"
     }
   ],
   "skip": []
