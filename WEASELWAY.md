@@ -49,9 +49,68 @@ The list lives in [weaselway-build.sh](weaselway-build.sh).
   a missing python module, check which `Program python3.X found` it chose.
 - On an aarch64 host this builds for arm64. The d3d12 code is
   architecture-independent, so the compile check still holds.
-- The weaselway image builds a `mesa-X.Y.Z-wsl` release branch, not `main`:
-  `mesa-26.2.8-wsl` for nixpkgs' Mesa up to 26.2, `mesa-26.3.1-wsl` for 26.3.
-  `main` is the same commits on upstream main, ready for the next release
-  branch. A fix goes to all three: commit it on `mesa-26.2.8-wsl`, then
-  cherry-pick it to `mesa-26.3.1-wsl` and `main`.
 - The decisions behind the changes are recorded in [wsl-adr](wsl-adr/README.md).
+
+## Release branches
+
+The weaselway image builds a `mesa-X.Y.Z-wsl` release branch, not `main`:
+`mesa-26.2.8-wsl` for nixpkgs' Mesa up to 26.2, `mesa-26.3.1-wsl` for 26.3.
+`main` leads: every change ends up there, and
+[weaselway-sync.py](weaselway-sync.py) copies it to the release branches
+that [wsl-backports.json](wsl-backports.json) lists.
+
+Commit a fix on whichever of these branches you work on, then run:
+
+```sh
+python3 weaselway-sync.py status   # shows what sync would pick
+python3 weaselway-sync.py sync
+```
+
+`sync` cherry-picks the commits that only a release branch has to `main`,
+then `main`'s commits to each release branch. It takes each commit from the
+closest branch that has it, so a fix made on 26.3 reaches 26.2 from the 26.3
+commit. Commits that touch only files of `main` (`wsl-adr/`, this file, the
+flake and the `weaselway-*` scripts) stay on `main`. Branches that are not
+checked out get a worktree in `.git/weaselway-sync/`. Nothing is pushed.
+The script exists only on `main`; from another checkout, run it as
+`git show main:weaselway-sync.py | python3 - sync`.
+
+Commits are matched by subject, so keep a commit's subject the same on every
+branch. A commit with a changed subject counts as a new one.
+
+If a cherry-pick conflicts, `sync` stops and names the worktree. Resolve the
+conflict there, `git add` the files and run
+`python3 weaselway-sync.py continue`. If the commit does not belong on that
+branch, abort the cherry-pick and record it with `skip`; the error message
+lists the commands.
+
+`wsl-backports.json` also lists the upstream commits the release branches
+need. Change it with these subcommands; each one commits the file on `main`:
+
+- `backport <sha> --why ...` gives the release branches a commit from
+  upstream main. A branch whose tag already contains it is left alone.
+- `replace '<our subject>' <sha>` records that an upstream commit replaced
+  one of ours. Use it when a rebase of `main` drops our commit because
+  upstream has the same fix. A release branch keeps our version, or gets
+  upstream's if it has neither.
+- `skip <branch> <commit> --why ...` keeps a commit off one branch.
+- `remove`, `track` and `untrack` edit the entries and the branch list.
+  `status` says when an entry can go because every tracked tag contains it.
+
+For a new upstream patch release, rebase the previous branch, so the conflict
+resolutions made for that series carry over:
+
+```sh
+git branch mesa-26.2.9-wsl mesa-26.2.8-wsl
+git rebase --onto mesa-26.2.9 mesa-26.2.8 mesa-26.2.9-wsl
+python3 weaselway-sync.py untrack mesa-26.2.8-wsl
+python3 weaselway-sync.py track mesa-26.2.9-wsl
+```
+
+If the new tag already contains one of our fixes, the rebase drops our commit
+or stops on it; skip it with `git rebase --skip`. For a new minor release, create the
+branch on the tag, `track` it and run `sync`; it picks from `main`, whose
+`VERSION` is the closest. Old branches stay on GitHub, so a locked weaselway
+revision can still be fetched.
+
+`python3 weaselway-sync-test.py` tests the script on a scratch repository.
