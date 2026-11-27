@@ -798,6 +798,22 @@ d3d12_resource_from_handle(struct pipe_screen *pscreen,
    res->base.b.screen = pscreen;
    incoming_res_desc = GetDesc(d3d12_res);
 
+   /* VA exports each plane of a video surface as its own fd of the whole
+    * planar resource. Firefox imports each one on its own, as R8 and R8G8
+    * for NV12, so the plane is the one with the requested format. */
+   if (templ && handle->type == WINSYS_HANDLE_TYPE_FD &&
+       handle->format == templ->format) {
+      enum pipe_format planar = d3d12_get_pipe_format(incoming_res_desc.Format);
+      unsigned num_planes = util_format_get_num_planes(planar);
+      for (unsigned p = 0; num_planes > 1 && p < num_planes; p++) {
+         if (util_format_get_plane_format(planar, p) == templ->format) {
+            handle->plane = p;
+            handle->format = planar;
+            break;
+         }
+      }
+   }
+
    /* Get a description for this plane */
    if (templ && handle->format != templ->format) {
       unsigned subresource = handle->plane * incoming_res_desc.MipLevels * incoming_res_desc.DepthOrArraySize;
