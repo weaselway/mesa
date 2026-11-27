@@ -1,0 +1,174 @@
+{
+  "branches": [
+    "mesa-26.2.8-wsl",
+    "mesa-26.3.2-wsl"
+  ],
+  "upstream": [
+    {
+      "sha": "bcee60efb5778986b2cb8b3f4dc691bd17d12021",
+      "subject": "dzn: Expose fullDrawIndexUint32",
+      "replaces": "dzn: expose fullDrawIndexUint32"
+    },
+    {
+      "sha": "7d6057af6ae62711ec1d0f2fc895adc5e3857cd8",
+      "subject": "dzn: Respect attachment view formats during render-pass resolve",
+      "replaces": "dzn: resolve render pass attachments in their view formats"
+    },
+    {
+      "sha": "8d8423cf7837206706e87b668c06912d8b01c93e",
+      "subject": "dzn: Fix color clears for extended-usage and mutable images",
+      "replaces": "dzn: clear color attachments in their view format"
+    },
+    {
+      "sha": "c7ed85d954e4d70a9f6049ac6af9b8745291c784",
+      "subject": "dzn: Truncate sub-32-bit UINT clears and guard float round-trip",
+      "replaces": "dzn: only check the format's channels before clearing with a copy"
+    },
+    {
+      "sha": "4e8582c55488b8ed5288a1aed84e7f0ecd468b15",
+      "subject": "dzn: Re-upload push constants after root signature changes",
+      "replaces": "dzn: keep push constants across pipelines without push constants"
+    },
+    {
+      "sha": "d211037cb3e2e95523bca3e745a3a9f591c3c08a",
+      "subject": "d3d12: Avoid recursion when accumulating full query heaps",
+      "replaces": "d3d12: fix recursion when a subquery runs out of slots"
+    },
+    {
+      "sha": "50501b5e0fc2f1d327a3cc9b70f6379476972162",
+      "subject": "d3d12: Fix off-by-one in varying info comparison and hashing",
+      "replaces": "d3d12: compare all varying slots"
+    },
+    {
+      "sha": "a667be68f11224477d19aebaabc96ea2bc9e2fcf",
+      "subject": "d3d12: Fix VP9 UV quantizer delta order when converting pipe to DXVA",
+      "replaces": "d3d12: don't swap the VP9 chroma DC and AC quantizer deltas"
+    },
+    {
+      "sha": "1988f68d095bf04092003ea49db52e73825f4a13",
+      "subject": "microsoft/compiler: Avoid duplicating TCS atomics across HS split",
+      "why": "TCS atomics ran twice after the hull shader split"
+    },
+    {
+      "sha": "86cc7324f655e06718cfefaf7582a467680d5ffb",
+      "subject": "d3d12: fix predication flush hazard and buffer ref leaks in compute transforms",
+      "why": "missing flush with predication, leaked buffer references in compute transforms"
+    },
+    {
+      "sha": "7fb117b38067f6e9b9e0916e4fd3b1870bde427a",
+      "subject": "d3d12: Fix next-stage varying and patch masks in shader key",
+      "why": "wrong varying and patch masks in the shader key"
+    },
+    {
+      "sha": "836edaff23eff345702af7853fcc5d3259602cf0",
+      "subject": "d3d12: Treat sample_count 1 as non-multisampled in is_format_supported",
+      "why": "1-sample formats reported as multisampled"
+    },
+    {
+      "sha": "322105c9a68a85d696e559ae8c13536f4852b51d",
+      "subject": "microsoft/compiler: Fix 64-bit array flattening in dxil_nir",
+      "why": "wrong 64-bit array flattening"
+    },
+    {
+      "sha": "acebe8ed4be1d7bd634da0743024c60cbccc7b2c",
+      "subject": "microsoft/compiler: Fix dxil_nir_lower_var_bit_size deref and initializer handling",
+      "why": "wrong deref and initializer handling in lower_var_bit_size"
+    },
+    {
+      "sha": "89fcf18dfb4798226af18b1addb1963103ec5379",
+      "subject": "microsoft/compiler: Check allocations in GLSL type and const helpers",
+      "why": "unchecked allocations in the compiler"
+    },
+    {
+      "sha": "88f3ced5daeaf18a229ef1cfdfa8bc973253c588",
+      "subject": "microsoft/compiler: Handle OOM in dxil_container_add_io_signature()",
+      "why": "unchecked allocation in the IO signature"
+    },
+    {
+      "sha": "49b6a5b3bce708f2a3b1593f66fcb587e16f7459",
+      "subject": "d3d12: Use atomic bitmask writes for local BO state masks",
+      "why": "race on the per-buffer state masks between threads"
+    },
+    {
+      "sha": "ef672c887c6fe4ee38573903cd4c6b74f1ee0517",
+      "subject": "d3d12: Properly initialize d3d12_desired_resource_state",
+      "why": "uninitialized desired resource state"
+    },
+    {
+      "sha": "17a85560bba585759ffb6465e28138af34a8d8c0",
+      "subject": "microsoft/compiler: Assume scalar alignment when deref align is unknown",
+      "why": "wrong alignment assumed when a deref's is unknown"
+    },
+    {
+      "sha": "7ba3a0ab498d02f10762ba96494306adadc4df7b",
+      "subject": "microsoft/compiler: Drop constant out-of-bounds shared memory accesses",
+      "why": "constant out-of-bounds shared memory accesses"
+    },
+    {
+      "sha": "dccc1fb7dda01b71d1c3cfa7fac0edd45cadec1e",
+      "subject": "dzn: Enable bindless for Vulkan 1.2 descriptor indexing sub-features",
+      "why": "bindless off for the Vulkan 1.2 descriptor indexing sub-features"
+    },
+    {
+      "sha": "30f76748a5215bb559443278388d38b0cc25b045",
+      "subject": "dzn: Avoid double dzn_meta_finish() on dzn_meta_init() failure",
+      "why": "double free when meta init fails"
+    },
+    {
+      "sha": "f56e989f22122e9c98fdff1a6c6c40e38bad19a8",
+      "subject": "d3d12: Size var_split_state for tessellation patch varyings",
+      "why": "stack overflow when splitting tessellation patch varyings"
+    },
+    {
+      "sha": "83c466801bf68c7f53a9f205f4dd62a2889c16d0",
+      "subject": "microsoft/compiler: Use nir_variable_count_slots() for IO liveness masks",
+      "why": "IO liveness masks too small for wide tessellation varyings"
+    },
+    {
+      "sha": "740b6ae085b84b7223462723ee882add85e1635e",
+      "subject": "microsoft, d3d12: Widen TES inputs to match wider HS output signatures",
+      "why": "TES inputs narrower than the HS output signature"
+    },
+    {
+      "sha": "be9c2e25f1bd4fd32be5face7e0bd7ec4fd16919",
+      "subject": "dzn: Propagate D3D12 device-removed state on submit and memory failures",
+      "why": "dzn did not report a lost device on submit and memory failures"
+    },
+    {
+      "sha": "d2036ae7e08b32c418e76d8ab19e6442299171b9",
+      "subject": "dzn: Fix extended-usage format queries and MSAA image creation",
+      "why": "dzn format queries for extended-usage images and MSAA image creation failed"
+    },
+    {
+      "sha": "e4b8b79271b94c3c74676021c3eff875a06106db",
+      "subject": "d3d12: treat nr_samples 0 and 1 as equivalent in copy_subregion_no_barriers",
+      "why": "assert in the video decoder's copy fallback for texture arrays"
+    },
+    {
+      "sha": "a1bcbba4d02959a07289cf9306794900b17efcce",
+      "subject": "d3d12: don't set FS provoking vertex for lowered polygon fill modes",
+      "why": "provoking vertex out of range with polygon fill lowered to points or lines"
+    },
+    {
+      "sha": "88cac0c436c7fcf6f8b196808aeb525babf84a6b",
+      "subject": "d3d12: Keep valid_buffer_range in sync across copies, replaces, and TC maps",
+      "why": "valid_buffer_range out of sync across copies, replaces and TC maps (GPU write race)"
+    },
+    {
+      "sha": "c966dc2cb15459e491ad07290a570393b96b5f6a",
+      "subject": "microsoft/compiler: Use DXIL_IO_ROW_COMPONENTS for I/O vector width",
+      "why": "prerequisite of 740b6ae085b: defines DXIL_IO_ROW_COMPONENTS"
+    },
+    {
+      "sha": "8792b25de8aa290f601ee5d4d2f5d1cd64694605",
+      "subject": "d3d12: Use DXIL_IO_ROW_COMPONENTS for I/O vector width",
+      "why": "prerequisite of 740b6ae085b: d3d12 I/O bitsets sized for patch varyings"
+    },
+    {
+      "sha": "9a4b35acaa591fec3ecd4ac31005d3a659af0f9a",
+      "subject": "dzn: Extract dzn_cmd_buffer_set_render_targets() helper",
+      "why": "prerequisite of the dzn logic op commits (set_render_targets helper)"
+    }
+  ],
+  "skip": []
+}
