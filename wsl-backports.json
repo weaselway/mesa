@@ -79,6 +79,11 @@
       "sha": "a46ff935449d37ae9d70c12bc4b4bc9714c2941a",
       "subject": "d3d12: Derive MAX_DESCRIPTOR_TABLES from binding types",
       "why": "26.3.1 lacks it; mesa-26.2.8 has it"
+    },
+    {
+      "sha": "52746933b2d30c1a768bae04d2f8a99c3b1e09be",
+      "subject": "dzn: Preserve bound descriptor heaps and dirty other bindpoint on switch",
+      "why": "26.3.1 lacks it; mesa-26.2.8 has it"
     }
   ],
   "skip": []
