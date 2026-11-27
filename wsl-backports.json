@@ -119,6 +119,11 @@
       "sha": "fdae82f0e23f21a649e27f296b623be6304a87ef",
       "subject": "microsoft/compiler: Handle DXIL_TEX_WRAP_CLAMP as clamp-to-edge for int samplers",
       "why": "26.3.1 lacks it; mesa-26.2.8 has it"
+    },
+    {
+      "sha": "4f29b71712ecfd92d73f280a710e8b0496e505c7",
+      "subject": "d3d12: Handle NULL fence in fence_finish",
+      "why": "26.3.1 lacks it; mesa-26.2.8 has it"
     }
   ],
   "skip": []
