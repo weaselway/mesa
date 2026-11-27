@@ -70,7 +70,7 @@ python3 weaselway-sync.py sync
 then `main`'s commits to each release branch. It takes each commit from the
 closest branch that has it, so a fix made on 26.3 reaches 26.2 from the 26.3
 commit. Commits that touch only files of `main` (`wsl-adr/`, this file, the
-flake and the `weaselway-*` scripts) stay on `main`. Branches that are not
+flake, `.skills/` and the `weaselway-*` scripts) stay on `main`. Branches that are not
 checked out get a worktree in `.git/weaselway-sync/`. Nothing is pushed.
 The script exists only on `main`; from another checkout, run it as
 `git show main:weaselway-sync.py | python3 - sync`.
@@ -113,4 +113,7 @@ branch on the tag, `track` it and run `sync`; it picks from `main`, whose
 `VERSION` is the closest. Old branches stay on GitHub, so a locked weaselway
 revision can still be fetched.
 
-`python3 weaselway-sync-test.py` tests the script on a scratch repository.
+`python3 weaselway-sync.py --help` explains the workflow, and
+[.skills/weaselway-sync](.skills/weaselway-sync/SKILL.md) is a skill for
+agents that use the script. `python3 weaselway-sync-test.py` tests the script
+on a scratch repository.

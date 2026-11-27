@@ -2,19 +2,61 @@
 """Keeps the mesa-X.Y.Z-wsl release branches in step with main.
 
 main leads: every WSL commit ends up on main, and each tracked release branch
-carries the same commits on an upstream tag. You may commit on a release
-branch; `sync` then picks the commit to main and from there to the other
-release branches. See WEASELWAY.md.
+carries the same commits on its upstream tag. wsl-backports.json on main
+lists the tracked branches, upstream commits the branches need, and commits
+a branch must not get. See WEASELWAY.md.
 
-wsl-backports.json on main lists the tracked release branches, the upstream
-commits the release branches need (backports, and upstream versions of our
-fixes that replaced our commits on main), and commits a branch must not get.
-Change it with the subcommands below; each one commits the file on main.
+How sync works:
+  1. Commits that only a release branch has are picked to main.
+  2. Each release branch gets the upstream commits listed in
+     wsl-backports.json that its tag lacks (with -x), then main's commits.
+     A commit is taken from the branch closest in version that has it, so
+     a fix made on 26.3 reaches 26.2 from the 26.3 commit.
+  Commits touching only main's files (wsl-adr/, WEASELWAY.md, flake.*,
+  weaselway-*, .skills/, wsl-backports.json) stay on main. Commits are
+  matched by subject: one already on a branch is skipped, so running sync
+  again is always safe. Branches not checked out get a worktree in
+  .git/weaselway-sync/<branch>. Nothing is ever pushed.
 
-`sync` stops when a cherry-pick conflicts. Resolve the conflict in the
-worktree it names, `git add` the files, and run `continue`. Commits are
-matched by subject, so a commit that is already on a branch is skipped and
-running `sync` again is always safe.
+Fixing a bug:
+  Commit the fix on the branch you work on (main or a release branch), then:
+    weaselway-sync.py status    shows what would be picked
+    weaselway-sync.py sync
+
+When a cherry-pick conflicts:
+  sync stops with exit status 2 and names the worktree and the files.
+  Resolve the conflicts there, `git add` the files, then run
+    weaselway-sync.py continue
+  If the commit does not belong on that branch, abort the cherry-pick and
+    weaselway-sync.py skip <branch> <commit> --why '<reason>'
+  If the pick comes out empty, the branch has the change under another
+  subject: record it with `skip`, or with `replace` if upstream's commit
+  replaced ours.
+
+After rebasing main onto upstream:
+  If the rebase dropped one of our commits because upstream has the same
+  fix, record it so release branches whose tag lacks the fix keep ours:
+    weaselway-sync.py replace '<our subject>' <upstream sha>
+
+Wanting an upstream fix before upstream releases it:
+    weaselway-sync.py backport <upstream sha> --why '<reason>'
+
+A new upstream patch release (26.2.8 -> 26.2.9):
+    git branch mesa-26.2.9-wsl mesa-26.2.8-wsl
+    git rebase --onto mesa-26.2.9 mesa-26.2.8 mesa-26.2.9-wsl
+    weaselway-sync.py untrack mesa-26.2.8-wsl
+    weaselway-sync.py track mesa-26.2.9-wsl
+    weaselway-sync.py sync
+  Rebasing the old branch keeps the conflict resolutions of that series.
+
+A new upstream minor release (27.0.0):
+    git branch mesa-27.0.0-wsl mesa-27.0.0
+    weaselway-sync.py track mesa-27.0.0-wsl
+    weaselway-sync.py sync
+  main's VERSION is closest, so the commits come from main.
+
+Exit status: 0 done, 1 error (read the hint), 2 stopped for a human or an
+agent (follow the printed steps).
 """
 
 from __future__ import annotations
@@ -33,7 +75,7 @@ from typing import Any
 
 DATA_FILE = "wsl-backports.json"
 # Paths that exist on main only. A commit touching nothing else is not picked.
-MAIN_ONLY = ("wsl-adr/", "WEASELWAY.md", "flake.nix", "flake.lock", "weaselway-", DATA_FILE)
+MAIN_ONLY = ("wsl-adr/", "WEASELWAY.md", "flake.nix", "flake.lock", "weaselway-", ".skills/", DATA_FILE)
 RELEASE_RE = re.compile(r"^mesa-(\d+)\.(\d+)\.(\d+)-wsl$")
 PICKED_RE = re.compile(r"\(cherry picked from commit ([0-9a-f]{7,40})\)")
 
