@@ -3,6 +3,13 @@
     "mesa-26.3.1-wsl",
     "mesa-26.2.8-wsl"
   ],
-  "upstream": [],
+  "upstream": [
+    {
+      "sha": "ade68f7f4f2a0aeccb0f7a629607f098562052a3",
+      "subject": "microsoft/compiler: Don't ralloc_free() tess level variable",
+      "why": "26.3.1 lacks the upstream fix",
+      "replaces": "microsoft/compiler: don't ralloc_free tess level variables"
+    }
+  ],
   "skip": []
 }
