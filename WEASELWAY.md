@@ -3,7 +3,7 @@
 A compile check for this fork, using the dev shell in [flake.nix](flake.nix)
 (nixpkgs `nixos-26.05`). Nothing is installed. What ships is built by the
 [weaselway](https://github.com/weaselway/weaselway) flake, from a release
-branch (now `mesa-26.2.7-wsl`), with nixpkgs' Mesa package definition.
+branch (now `mesa-26.2.8-wsl`), with nixpkgs' Mesa package definition.
 
 ```sh
 ./weaselway-build.sh
@@ -50,8 +50,8 @@ The list lives in [weaselway-build.sh](weaselway-build.sh).
 - On an aarch64 host this builds for arm64. The d3d12 code is
   architecture-independent, so the compile check still holds.
 - The weaselway image builds a `mesa-X.Y.Z-wsl` release branch, not `main`:
-  `mesa-26.2.7-wsl` for nixpkgs' Mesa up to 26.2, `mesa-26.3.1-wsl` for 26.3.
+  `mesa-26.2.8-wsl` for nixpkgs' Mesa up to 26.2, `mesa-26.3.1-wsl` for 26.3.
   `main` is the same commits on upstream main, ready for the next release
-  branch. A fix goes to all three: commit it on `mesa-26.2.7-wsl`, then
+  branch. A fix goes to all three: commit it on `mesa-26.2.8-wsl`, then
   cherry-pick it to `mesa-26.3.1-wsl` and `main`.
 - The decisions behind the changes are recorded in [wsl-adr](wsl-adr/README.md).
