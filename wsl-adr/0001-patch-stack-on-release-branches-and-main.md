@@ -20,12 +20,22 @@ them on `main`.
   branch (weaselway 0015). The release can be newer than nixpkgs' Mesa: the
   image builds 26.2.8 with the package definition of nixpkgs' 26.1.8.
 - `main` carries the same stack on upstream `main`, rebased when upstream
-  moves. The next release branch is cut from it.
-- A change goes onto the release branch weaselway builds and onto `main`. A
-  commit on the release branch with no counterpart on `main` is a bug.
+  moves, and leads: every change ends up on `main`. A change may be
+  committed on a release branch first. `weaselway-sync.py` then picks it to
+  `main` and from there to the other release branches that
+  `wsl-backports.json` lists (see WEASELWAY.md).
+- When a rebase of `main` drops one of our commits because upstream has the
+  same fix, `wsl-backports.json` records the upstream commit that replaced
+  it. A release branch whose tag lacks that commit keeps our version, or
+  gets upstream's. The same file lists upstream fixes the release branches
+  need before an upstream release brings them.
+- A new patch release gets its branch by rebasing the previous one with
+  `git rebase --onto`, which keeps the conflict resolutions made for that
+  series. A new minor release gets its stack from `main`.
 - The flake and `weaselway-build.sh` on `main` are a compile check only (see
   WEASELWAY.md). What ships is built by weaselway.
-- A rebase rewrites the hashes, so these records name commits by subject.
+- A rebase rewrites the hashes, so these records and `weaselway-sync.py`
+  name commits by subject.
 
 ## Consequences
 
@@ -35,3 +45,6 @@ them on `main`.
   commits differ and how.
 - Old release branches stay in place, so a locked weaselway release can still
   fetch its revision.
+- A commit whose subject differs between two branches counts as two
+  commits, and `sync` picks it again. Keep subjects the same everywhere.
+- `sync` only appends to a release branch, so pushing it needs no force.
