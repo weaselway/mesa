@@ -511,7 +511,7 @@ d3d12_get_format_info(enum pipe_format resource_format, enum pipe_format pformat
          swizzle = BUFFER_SWIZZLE;
       } else if (plane_count > 1) {
          for (plane_slice = 0; plane_slice < plane_count; ++plane_slice) {
-            if (util_format_get_plane_format(resource_format, plane_slice) == pformat)
+            if (d3d12_get_plane_format(resource_format, plane_slice) == pformat)
                break;
          }
          assert(plane_slice < plane_count);
@@ -617,6 +617,25 @@ d3d12_get_format_start_plane(enum pipe_format fmt)
       return 1;
 
    return 0;
+}
+
+/* Like util_format_get_plane_format(), but with the planes of P010 and P012
+ * as R16 and R16G16: DXGI has no formats for X6R10 and X4R12, and VA
+ * exports these planes as DRM_FORMAT_R16 and DRM_FORMAT_GR1616. */
+enum pipe_format
+d3d12_get_plane_format(enum pipe_format format, unsigned plane)
+{
+   enum pipe_format fmt = util_format_get_plane_format(format, plane);
+   switch (fmt) {
+   case PIPE_FORMAT_X6R10_UNORM:
+   case PIPE_FORMAT_X4R12_UNORM:
+      return PIPE_FORMAT_R16_UNORM;
+   case PIPE_FORMAT_X6R10X6G10_UNORM:
+   case PIPE_FORMAT_X4R12X4G12_UNORM:
+      return PIPE_FORMAT_R16G16_UNORM;
+   default:
+      return fmt;
+   }
 }
 
 unsigned

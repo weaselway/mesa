@@ -535,7 +535,7 @@ convert_planar_resource(struct d3d12_resource *res)
       next = &plane_res->base.b;
 
       plane_res->plane_slice = plane;
-      plane_res->base.b.format = util_format_get_plane_format(res->base.b.format, plane);
+      plane_res->base.b.format = d3d12_get_plane_format(res->base.b.format, plane);
       plane_res->base.b.width0 = util_format_get_plane_width(res->base.b.format, plane, res->base.b.width0);
       plane_res->base.b.height0 = static_cast<uint16_t>(util_format_get_plane_height(res->base.b.format, plane, res->base.b.height0));
 
@@ -830,7 +830,7 @@ d3d12_resource_from_handle(struct pipe_screen *pscreen,
       enum pipe_format planar = d3d12_get_pipe_format(incoming_res_desc.Format);
       unsigned num_planes = util_format_get_num_planes(planar);
       for (unsigned p = 0; num_planes > 1 && p < num_planes; p++) {
-         if (util_format_get_plane_format(planar, p) == templ->format) {
+         if (d3d12_get_plane_format(planar, p) == templ->format) {
             handle->plane = p;
             handle->format = planar;
             break;
