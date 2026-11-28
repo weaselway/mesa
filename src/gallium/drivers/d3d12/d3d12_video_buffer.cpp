@@ -406,7 +406,7 @@ d3d12_video_buffer_get_surfaces(struct pipe_video_buffer *buffer)
 
    for (uint PlaneSlice = 0; PlaneSlice < pD3D12VideoBuffer->num_planes; ++PlaneSlice) {
       struct pipe_surface surface_template = {};
-      surface_template.format = util_format_get_plane_format(pD3D12VideoBuffer->texture->overall_format, PlaneSlice);
+      surface_template.format = d3d12_get_plane_format(pD3D12VideoBuffer->texture->overall_format, PlaneSlice);
       surface_template.texture = pCurPlaneResource;
 
       if (!pipe->screen->is_format_supported(pipe->screen, surface_template.format, PIPE_TEXTURE_2D,
