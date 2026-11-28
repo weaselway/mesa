@@ -1223,6 +1223,10 @@ vlVaExportSurfaceHandle(VADriverContextP ctx,
    }
 
    surfaces = surf->buffer->get_surfaces(surf->buffer);
+   if (!surfaces) {
+      mtx_unlock(&vl_va_mutex);
+      return VA_STATUS_ERROR_INVALID_SURFACE;
+   }
 
    usage = 0;
    if (flags & VA_EXPORT_SURFACE_WRITE_ONLY)
