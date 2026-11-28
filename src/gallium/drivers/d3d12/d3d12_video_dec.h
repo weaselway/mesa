@@ -202,7 +202,7 @@ struct d3d12_video_decoder
 };
 
 bool
-d3d12_video_decoder_create_command_objects(const struct d3d12_screen * pD3D12Screen,
+d3d12_video_decoder_create_command_objects(struct d3d12_screen *       pD3D12Screen,
                                            struct d3d12_video_decoder *pD3D12Dec);
 bool
 d3d12_video_decoder_check_caps_and_create_decoder(const struct d3d12_screen * pD3D12Screen,

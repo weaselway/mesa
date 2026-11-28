@@ -30,6 +30,7 @@
 #include "d3d12_descriptor_pool.h"
 
 #include "util/list.h"
+#include "util/u_dynarray.h"
 #include "util/set.h"
 #ifdef HAVE_GALLIUM_D3D12_GRAPHICS
 #include "compiler/glsl_types.h"
@@ -94,6 +95,12 @@ struct d3d12_screen {
    mtx_t texture_cache_lock;
    struct list_head texture_cache;
    uint64_t texture_cache_size;
+
+   /* Idle video decode queues of destroyed decoders, kept for reuse. On
+    * Intel, releasing a decode queue while another decoder runs makes that
+    * decoder hang. */
+   mtx_t video_decode_queue_lock;
+   struct util_dynarray video_decode_queues; /* ID3D12CommandQueue * */
 
    struct list_head residency_list;
    ID3D12Fence *residency_fence;

@@ -694,6 +694,9 @@ d3d12_deinit_screen(struct d3d12_screen *screen)
    while (d3d12_screen_reclaim_one(screen))
       ;
    d3d12_texture_cache_clear(screen);
+   util_dynarray_foreach(&screen->video_decode_queues, ID3D12CommandQueue *, queue)
+      (*queue)->Release();
+   util_dynarray_clear(&screen->video_decode_queues);
 
 #ifdef HAVE_GALLIUM_D3D12_GRAPHICS
    if (screen->max_feature_level >= D3D_FEATURE_LEVEL_11_0) {
@@ -765,6 +768,8 @@ d3d12_destroy_screen(struct d3d12_screen *screen)
    mtx_destroy(&screen->submit_mutex);
    mtx_destroy(&screen->pending_free_lock);
    mtx_destroy(&screen->texture_cache_lock);
+   mtx_destroy(&screen->video_decode_queue_lock);
+   util_dynarray_fini(&screen->video_decode_queues);
    mtx_destroy(&screen->descriptor_pool_mutex);
 
 #ifdef HAVE_GALLIUM_D3D12_GRAPHICS
@@ -1514,6 +1519,8 @@ d3d12_init_screen_base(struct d3d12_screen *screen, struct sw_winsys *winsys, LU
    list_inithead(&screen->pending_free_list);
    mtx_init(&screen->texture_cache_lock, mtx_plain);
    list_inithead(&screen->texture_cache);
+   mtx_init(&screen->video_decode_queue_lock, mtx_plain);
+   util_dynarray_init(&screen->video_decode_queues, NULL);
 
    list_inithead(&screen->context_list);
    screen->context_id_count = 16;
