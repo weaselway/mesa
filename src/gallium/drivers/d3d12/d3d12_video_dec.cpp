@@ -208,6 +208,13 @@ d3d12_video_decoder_destroy(struct pipe_video_codec *codec)
       }
    }
 
+   if (pD3D12Dec->m_spDecodeCommandQueue) {
+      struct d3d12_screen *screen = pD3D12Dec->m_pD3D12Screen;
+      mtx_lock(&screen->video_decode_queue_lock);
+      util_dynarray_append(&screen->video_decode_queues, pD3D12Dec->m_spDecodeCommandQueue.Detach());
+      mtx_unlock(&screen->video_decode_queue_lock);
+   }
+
    // Call dtor to make ComPtr work
    delete pD3D12Dec;
 }
@@ -872,17 +879,24 @@ flush_fail:
 }
 
 bool
-d3d12_video_decoder_create_command_objects(const struct d3d12_screen *pD3D12Screen,
+d3d12_video_decoder_create_command_objects(struct d3d12_screen *pD3D12Screen,
                                            struct d3d12_video_decoder *pD3D12Dec)
 {
    assert(pD3D12Dec->m_spD3D12VideoDevice);
+
+   mtx_lock(&pD3D12Screen->video_decode_queue_lock);
+   if (util_dynarray_num_elements(&pD3D12Screen->video_decode_queues, ID3D12CommandQueue *))
+      pD3D12Dec->m_spDecodeCommandQueue.Attach(util_dynarray_pop(&pD3D12Screen->video_decode_queues, ID3D12CommandQueue *));
+   mtx_unlock(&pD3D12Screen->video_decode_queue_lock);
 
    D3D12_COMMAND_QUEUE_DESC commandQueueDesc = { D3D12_COMMAND_LIST_TYPE_VIDEO_DECODE };
    if (pD3D12Screen->supports_dynamic_queue_priority)
       commandQueueDesc.Flags |= D3D12_COMMAND_QUEUE_FLAG_ALLOW_DYNAMIC_PRIORITY;
 
-   HRESULT hr = pD3D12Screen->dev->CreateCommandQueue(&commandQueueDesc,
-                                                      IID_PPV_ARGS(pD3D12Dec->m_spDecodeCommandQueue.GetAddressOf()));
+   HRESULT hr = S_OK;
+   if (!pD3D12Dec->m_spDecodeCommandQueue)
+      hr = pD3D12Screen->dev->CreateCommandQueue(&commandQueueDesc,
+                                                 IID_PPV_ARGS(pD3D12Dec->m_spDecodeCommandQueue.GetAddressOf()));
    if (FAILED(hr)) {
       debug_printf("[d3d12_video_decoder] d3d12_video_decoder_create_command_objects - Call to CreateCommandQueue "
                    "failed with HR %x\n",
