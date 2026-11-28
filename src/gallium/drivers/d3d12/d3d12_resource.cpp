@@ -41,6 +41,7 @@
 #include <dxguids/dxguids.h>
 
 #ifndef _WIN32
+#include <fcntl.h>
 #include <unistd.h>
 #include <xf86drm.h>
 #include "drm-uapi/drm_fourcc.h"
@@ -1063,7 +1064,26 @@ d3d12_resource_get_handle(struct pipe_screen *pscreen,
 #ifdef _WIN32
       handle->handle = d3d_handle;
 #else
-      handle->handle = (int)(intptr_t)d3d_handle;
+      int fd = (int)(intptr_t)d3d_handle;
+      /* Video planes leave as a real dma-buf that wraps the shared handle
+       * (dxgdrm ADR 0021), as GStreamer's VA plugin takes the memory size from
+       * lseek(SEEK_END), which fails on a shared handle. Our import unwraps
+       * it again. If wrapping fails, the shared handle goes out as before. */
+      if ((pres->bind & PIPE_BIND_CUSTOM) && screen->dxgdrm_fd >= 0) {
+         uint32_t gem_handle;
+         int dmabuf_fd = -1;
+         if (drmPrimeFDToHandle(screen->dxgdrm_fd, fd, &gem_handle) == 0) {
+            drmPrimeHandleToFD(screen->dxgdrm_fd, gem_handle, DRM_CLOEXEC | DRM_RDWR,
+                               &dmabuf_fd);
+            /* The dma-buf holds its own reference to the object. */
+            drmCloseBufferHandle(screen->dxgdrm_fd, gem_handle);
+         }
+         if (dmabuf_fd >= 0) {
+            close(fd);
+            fd = dmabuf_fd;
+         }
+      }
+      handle->handle = fd;
 #endif
       /* The importer ignores both (see wsl-adr 0003), but VA passes them on as
        * the dma-buf pitch and offset, and EGL rejects a pitch of 0. Each fd is
@@ -1072,8 +1092,14 @@ d3d12_resource_get_handle(struct pipe_screen *pscreen,
       handle->offset = 0;
       handle->format = pres->format;
       /* Implicit layout. ~0 is not DRM_FORMAT_MOD_INVALID, and VA passes it on:
-       * Chromium then takes it for a real modifier and crashes. */
-      handle->modifier = DRM_FORMAT_MOD_INVALID;
+       * Chromium then takes it for a real modifier and crashes.
+       *
+       * Video planes (PIPE_BIND_CUSTOM) say LINEAR instead: GStreamer's VA
+       * plugin offers DMABuf caps only for an explicit modifier, and our EGL
+       * import takes LINEAR. Other exports keep INVALID, as that is what
+       * compositors advertise for formats without a modifier list. */
+      handle->modifier = (pres->bind & PIPE_BIND_CUSTOM) ? DRM_FORMAT_MOD_LINEAR
+                                                         : DRM_FORMAT_MOD_INVALID;
       return true;
    }
 #ifndef _WIN32
@@ -1438,6 +1464,27 @@ d3d12_resource_from_memobj(struct pipe_screen *pscreen,
    return d3d12_resource_from_handle(pscreen, templ, &whandle, 0);
 }
 
+#ifndef _WIN32
+/* YUV formats list LINEAR, the modifier VA exports them with, and flag it
+ * external-only: GL samples them by lowering to one view per plane, which
+ * works with samplerExternalOES only. With an empty list GStreamer takes
+ * them as LINEAR for GL_TEXTURE_2D and shows the Y plane in red. Other
+ * formats keep the empty list, which compositors take as the implicit
+ * modifier (DRM_FORMAT_MOD_INVALID) that the other exports report. */
+static void
+d3d12_query_dmabuf_modifiers(struct pipe_screen *pscreen, enum pipe_format format,
+                             int max, uint64_t *modifiers,
+                             unsigned int *external_only, int *count)
+{
+   *count = util_format_is_yuv(format) ? 1 : 0;
+   if (*count && max > 0) {
+      modifiers[0] = DRM_FORMAT_MOD_LINEAR;
+      if (external_only)
+         external_only[0] = true;
+   }
+}
+#endif
+
 void
 d3d12_screen_resource_init(struct pipe_screen *pscreen)
 {
@@ -1450,6 +1497,9 @@ d3d12_screen_resource_init(struct pipe_screen *pscreen)
    pscreen->memobj_create_from_handle = d3d12_memobj_create_from_handle;
    pscreen->memobj_destroy = d3d12_memobj_destroy;
    pscreen->resource_from_memobj = d3d12_resource_from_memobj;
+#ifndef _WIN32
+   pscreen->query_dmabuf_modifiers = d3d12_query_dmabuf_modifiers;
+#endif
 }
 
 #ifndef _WIN32
