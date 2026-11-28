@@ -102,6 +102,8 @@ get_level_resolution_video_decode_support(D3D12_VIDEO_DECODE_CONFIGURATION decod
       { { 176, 144 }, 11 },
       { { 128, 96 }, 11 },
       { { 64, 64 }, 11 },
+      { { 16, 16 }, 11 },
+      { { 8, 8 }, 11 },
    };
 
    D3D12_FEATURE_DATA_VIDEO_DECODE_SUPPORT decodeSupport = {};
