@@ -1398,7 +1398,8 @@ valid_access_for_layout(D3D12_BARRIER_LAYOUT layout)
  * doesn't like over-synchronizing if you weren't accessing a resource through
  * a relevant access bit. */
 static D3D12_BARRIER_SYNC
-adjust_sync_for_access(D3D12_BARRIER_SYNC in, D3D12_BARRIER_ACCESS access)
+adjust_sync_for_access(D3D12_BARRIER_SYNC in, D3D12_BARRIER_ACCESS access,
+                       D3D12_BARRIER_ACCESS valid_access)
 {
    /* NO_ACCESS is compatible with any valid sync scope */
    if (access == D3D12_BARRIER_ACCESS_NO_ACCESS)
@@ -1407,8 +1408,14 @@ adjust_sync_for_access(D3D12_BARRIER_SYNC in, D3D12_BARRIER_ACCESS access)
    if (in == D3D12_BARRIER_SYNC_ALL)
       return in;
    /* ACCESS_COMMON needs at least one sync bit */
-   if (access == D3D12_BARRIER_ACCESS_COMMON)
-      return in == D3D12_BARRIER_SYNC_NONE ? D3D12_BARRIER_SYNC_ALL : in;
+   if (access == D3D12_BARRIER_ACCESS_COMMON) {
+      if (in == D3D12_BARRIER_SYNC_NONE)
+         return D3D12_BARRIER_SYNC_ALL;
+      /* It stands for every access the resource allows, and a sync bit
+       * with none of those makes Close() fail with E_INVALIDARG: CLEAR
+       * (CLEAR_UNORDERED_ACCESS_VIEW) on a texture without UAV access. */
+      access = valid_access;
+   }
 
    D3D12_BARRIER_SYNC out = D3D12_BARRIER_SYNC_NONE;
    if (access & D3D12_BARRIER_ACCESS_VERTEX_BUFFER)
@@ -1552,8 +1559,10 @@ dzn_CmdPipelineBarrier2_enhanced(VkCommandBuffer commandBuffer,
          }
          if (global_barriers[i].AccessBefore == D3D12_BARRIER_ACCESS_COMMON)
             global_barriers[i].AccessAfter = D3D12_BARRIER_ACCESS_COMMON;
-         global_barriers[i].SyncBefore = adjust_sync_for_access(global_barriers[i].SyncBefore, global_barriers[i].AccessBefore);
-         global_barriers[i].SyncAfter = adjust_sync_for_access(global_barriers[i].SyncAfter, global_barriers[i].AccessAfter);
+         global_barriers[i].SyncBefore = adjust_sync_for_access(global_barriers[i].SyncBefore, global_barriers[i].AccessBefore,
+                                                               cmdbuf->valid_access);
+         global_barriers[i].SyncAfter = adjust_sync_for_access(global_barriers[i].SyncAfter, global_barriers[i].AccessAfter,
+                                                              cmdbuf->valid_access);
       }
    }
 
@@ -1572,8 +1581,10 @@ dzn_CmdPipelineBarrier2_enhanced(VkCommandBuffer commandBuffer,
          buffer_barriers[i].AccessAfter = buffer_barriers[i].SyncAfter == D3D12_BARRIER_SYNC_NONE ?
             D3D12_BARRIER_ACCESS_NO_ACCESS :
             translate_access(info->pBufferMemoryBarriers[i].dstAccessMask) & cmdbuf->valid_access & buf->valid_access;
-         buffer_barriers[i].SyncBefore = adjust_sync_for_access(buffer_barriers[i].SyncBefore, buffer_barriers[i].AccessBefore);
-         buffer_barriers[i].SyncAfter = adjust_sync_for_access(buffer_barriers[i].SyncAfter, buffer_barriers[i].AccessAfter);
+         buffer_barriers[i].SyncBefore = adjust_sync_for_access(buffer_barriers[i].SyncBefore, buffer_barriers[i].AccessBefore,
+                                                               cmdbuf->valid_access & buf->valid_access);
+         buffer_barriers[i].SyncAfter = adjust_sync_for_access(buffer_barriers[i].SyncAfter, buffer_barriers[i].AccessAfter,
+                                                              cmdbuf->valid_access & buf->valid_access);
          buffer_barriers[i].pResource = buf->res;
          buffer_barriers[i].Offset = 0;
          buffer_barriers[i].Size = UINT64_MAX;
@@ -1602,8 +1613,10 @@ dzn_CmdPipelineBarrier2_enhanced(VkCommandBuffer commandBuffer,
          buffer_barriers[bbar].AccessAfter = buffer_barriers[bbar].SyncAfter == D3D12_BARRIER_SYNC_NONE ?
             D3D12_BARRIER_ACCESS_NO_ACCESS :
             translate_access(info->pImageMemoryBarriers[i].dstAccessMask) & cmdbuf->valid_access & image->valid_access;
-         buffer_barriers[bbar].SyncBefore = adjust_sync_for_access(buffer_barriers[bbar].SyncBefore, buffer_barriers[bbar].AccessBefore);
-         buffer_barriers[bbar].SyncAfter = adjust_sync_for_access(buffer_barriers[bbar].SyncAfter, buffer_barriers[bbar].AccessAfter);
+         buffer_barriers[bbar].SyncBefore = adjust_sync_for_access(buffer_barriers[bbar].SyncBefore, buffer_barriers[bbar].AccessBefore,
+                                                                  cmdbuf->valid_access & image->valid_access);
+         buffer_barriers[bbar].SyncAfter = adjust_sync_for_access(buffer_barriers[bbar].SyncAfter, buffer_barriers[bbar].AccessAfter,
+                                                                 cmdbuf->valid_access & image->valid_access);
          buffer_barriers[bbar].pResource = image->res;
          buffer_barriers[bbar].Offset = 0;
          buffer_barriers[bbar].Size = UINT64_MAX;
@@ -1687,8 +1700,10 @@ dzn_CmdPipelineBarrier2_enhanced(VkCommandBuffer commandBuffer,
             texture_barriers[tbar].SyncBefore = D3D12_BARRIER_SYNC_ALL;
 
          const bool is_3d = image->desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D;
-         texture_barriers[tbar].SyncBefore = adjust_sync_for_access(texture_barriers[tbar].SyncBefore, texture_barriers[tbar].AccessBefore);
-         texture_barriers[tbar].SyncAfter = adjust_sync_for_access(texture_barriers[tbar].SyncAfter, texture_barriers[tbar].AccessAfter);
+         texture_barriers[tbar].SyncBefore = adjust_sync_for_access(texture_barriers[tbar].SyncBefore, texture_barriers[tbar].AccessBefore,
+                                                                   cmdbuf->valid_access & image->valid_access);
+         texture_barriers[tbar].SyncAfter = adjust_sync_for_access(texture_barriers[tbar].SyncAfter, texture_barriers[tbar].AccessAfter,
+                                                                  cmdbuf->valid_access & image->valid_access);
          texture_barriers[tbar].Subresources.FirstArraySlice = is_3d ? 0 : range->baseArrayLayer;
          texture_barriers[tbar].Subresources.NumArraySlices = is_3d ? 1 : dzn_get_layer_count(image, range);
          texture_barriers[tbar].Subresources.IndexOrFirstMipLevel = range->baseMipLevel;
