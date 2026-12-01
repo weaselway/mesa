@@ -2546,6 +2546,16 @@ dzn_queue_signal_drm_syncobj(struct dzn_queue *queue,
 #endif
 
 static VkResult
+dzn_queue_error(struct dzn_device *device)
+{
+   VkResult status = vk_device_check_status(&device->vk);
+   if (status != VK_SUCCESS)
+      return status;
+
+   return vk_error(device, VK_ERROR_UNKNOWN);
+}
+
+static VkResult
 dzn_queue_sync_wait(struct dzn_queue *queue, const struct vk_sync_wait *wait)
 {
    if (wait->sync->type == &vk_sync_dummy_type)
@@ -2565,7 +2575,7 @@ dzn_queue_sync_wait(struct dzn_queue *queue, const struct vk_sync_wait *wait)
    assert(sync->fence != NULL);
 
    if (value > 0 && FAILED(ID3D12CommandQueue_Wait(queue->cmdqueue, sync->fence, value)))
-      return vk_error(device, VK_ERROR_UNKNOWN);
+      return dzn_queue_error(device);
 
    return VK_SUCCESS;
 }
@@ -2586,7 +2596,7 @@ dzn_queue_sync_signal(struct dzn_queue *queue, const struct vk_sync_signal *sign
    assert(sync->fence != NULL);
 
    if (FAILED(ID3D12CommandQueue_Signal(queue->cmdqueue, sync->fence, value)))
-      return vk_error(device, VK_ERROR_UNKNOWN);
+      return dzn_queue_error(device);
 
    return VK_SUCCESS;
 }
@@ -2636,7 +2646,7 @@ dzn_queue_submit(struct vk_queue *q,
       util_dynarray_foreach(&cmd_buffer->events.signal, struct dzn_cmd_event_signal, evt) {
          if (FAILED(ID3D12CommandQueue_Signal(queue->cmdqueue, evt->event->fence,
                                              dzn_event_next_value(evt->event, evt->value))))
-            result = vk_error(device, VK_ERROR_UNKNOWN);
+            result = dzn_queue_error(device);
       }
 
       util_dynarray_foreach(&cmd_buffer->queries.signal, struct dzn_cmd_buffer_query_range, range) {
@@ -2679,9 +2689,15 @@ dzn_queue_submit(struct vk_queue *q,
    /* Also after an error above: queries and syncobjs already signalled
     * wait for this point, and would otherwise wait for the next submit. */
    if (FAILED(ID3D12CommandQueue_Signal(queue->cmdqueue, queue->fence, ++queue->fence_point)))
-      return vk_error(device, VK_ERROR_UNKNOWN);
+      return dzn_queue_error(device);
 
-   return result;
+   if (result != VK_SUCCESS)
+      return result;
+
+   /* D3D12 CommandQueue Wait/Signal may still return S_OK on a removed
+    * device, so query device status explicitly after submitting.
+    */
+   return vk_device_check_status(&device->vk);
 }
 
 static void
@@ -2862,6 +2878,15 @@ dzn_device_check_status(struct vk_device *dev)
       return vk_device_set_lost(&device->vk, "D3D12 device removed");
 
    return VK_SUCCESS;
+}
+
+static void
+dzn_device_check_hr(struct dzn_device *device, HRESULT hr)
+{
+   if (hr == DXGI_ERROR_DEVICE_REMOVED ||
+       hr == DXGI_ERROR_DEVICE_RESET ||
+       hr == DXGI_ERROR_DEVICE_HUNG)
+      vk_device_set_lost(&device->vk, "D3D12 device removed");
 }
 
 static bool
@@ -3417,11 +3442,13 @@ dzn_device_memory_create(struct dzn_device *device,
       heap_desc.Flags |= D3D12_HEAP_FLAG_SHARED;
 
    VkResult error = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+   HRESULT hr = S_OK;
 
 #ifdef _WIN32
    HANDLE handle_from_name = NULL;
    if (import_name) {
-      if (FAILED(ID3D12Device_OpenSharedHandleByName(device->dev, import_name, GENERIC_ALL, &handle_from_name))) {
+      hr = ID3D12Device_OpenSharedHandleByName(device->dev, import_name, GENERIC_ALL, &handle_from_name);
+      if (FAILED(hr)) {
          error = VK_ERROR_INVALID_EXTERNAL_HANDLE;
          goto cleanup;
       }
@@ -3440,11 +3467,12 @@ dzn_device_memory_create(struct dzn_device *device,
        * which is 4MB for large non-dedicated allocations. Ask D3D12 to wrap
        * exactly the range the application handed over instead.
        */
-      if (FAILED(ID3D12Device13_OpenExistingHeapFromAddress1(device->dev13,
-                                                             host_pointer,
-                                                             mem->size,
-                                                             &IID_ID3D12Heap,
-                                                             (void**)&mem->heap)))
+      hr = ID3D12Device13_OpenExistingHeapFromAddress1(device->dev13,
+                                                       host_pointer,
+                                                       mem->size,
+                                                       &IID_ID3D12Heap,
+                                                       (void**)&mem->heap);
+      if (FAILED(hr))
          goto cleanup;
 
       D3D12_HEAP_DESC desc = dzn_ID3D12Heap_GetDesc(mem->heap);
@@ -3465,7 +3493,7 @@ dzn_device_memory_create(struct dzn_device *device,
       error = VK_ERROR_INVALID_EXTERNAL_HANDLE;
       /* A dedicated allocation may still come as a heap, see above. */
       if ((image || buffer) &&
-          SUCCEEDED(ID3D12Device_OpenSharedHandle(device->dev, import_handle, &IID_ID3D12Resource, (void **)&mem->dedicated_res))) {
+          SUCCEEDED(hr = ID3D12Device_OpenSharedHandle(device->dev, import_handle, &IID_ID3D12Resource, (void **)&mem->dedicated_res))) {
          /* Verify compatibility */
          D3D12_RESOURCE_DESC desc = dzn_ID3D12Resource_GetDesc(mem->dedicated_res);
          D3D12_HEAP_PROPERTIES opened_props = { 0 };
@@ -3498,7 +3526,8 @@ dzn_device_memory_create(struct dzn_device *device,
          else if ((heap_desc.Flags & D3D12_HEAP_FLAG_DENY_NON_RT_DS_TEXTURES) && !(desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET))
             goto cleanup;
       } else {
-         if (FAILED(ID3D12Device_OpenSharedHandle(device->dev, import_handle, &IID_ID3D12Heap, (void **)&mem->heap)))
+         hr = ID3D12Device_OpenSharedHandle(device->dev, import_handle, &IID_ID3D12Heap, (void **)&mem->heap);
+         if (FAILED(hr))
             goto cleanup;
 
          D3D12_HEAP_DESC desc = dzn_ID3D12Heap_GetDesc(mem->heap);
@@ -3526,34 +3555,38 @@ dzn_device_memory_create(struct dzn_device *device,
             .Layout = image->desc.Layout,
             .Flags = image->desc.Flags,
          };
-         if (FAILED(ID3D12Device10_CreateCommittedResource3(device->dev10, &heap_desc.Properties,
-                                                            heap_desc.Flags, &desc,
-                                                            D3D12_BARRIER_LAYOUT_COMMON,
-                                                            NULL, NULL,
-                                                            image->castable_format_count,
-                                                            image->castable_formats,
-                                                            &IID_ID3D12Resource,
-                                                            (void **)&mem->dedicated_res)))
-            goto cleanup;
-      } else if (FAILED(ID3D12Device1_CreateCommittedResource(device->dev, &heap_desc.Properties,
-                                                              heap_desc.Flags, &image->desc,
-                                                              D3D12_RESOURCE_STATE_COMMON,
-                                                              NULL,
-                                                              &IID_ID3D12Resource,
-                                                              (void **)&mem->dedicated_res)))
+         hr = ID3D12Device10_CreateCommittedResource3(device->dev10, &heap_desc.Properties,
+                                                      heap_desc.Flags, &desc,
+                                                      D3D12_BARRIER_LAYOUT_COMMON,
+                                                      NULL, NULL,
+                                                      image->castable_format_count,
+                                                      image->castable_formats,
+                                                      &IID_ID3D12Resource,
+                                                      (void **)&mem->dedicated_res);
+      } else {
+         hr = ID3D12Device1_CreateCommittedResource(device->dev, &heap_desc.Properties,
+                                                    heap_desc.Flags, &image->desc,
+                                                    D3D12_RESOURCE_STATE_COMMON,
+                                                    NULL,
+                                                    &IID_ID3D12Resource,
+                                                    (void **)&mem->dedicated_res);
+      }
+      if (FAILED(hr))
          goto cleanup;
    } else if (buffer) {
-      if (FAILED(ID3D12Device1_CreateCommittedResource(device->dev, &heap_desc.Properties,
-                                                       heap_desc.Flags, &buffer->desc,
-                                                       D3D12_RESOURCE_STATE_COMMON,
-                                                       NULL,
-                                                       &IID_ID3D12Resource,
-                                                       (void **)&mem->dedicated_res)))
+      hr = ID3D12Device1_CreateCommittedResource(device->dev, &heap_desc.Properties,
+                                                 heap_desc.Flags, &buffer->desc,
+                                                 D3D12_RESOURCE_STATE_COMMON,
+                                                 NULL,
+                                                 &IID_ID3D12Resource,
+                                                 (void **)&mem->dedicated_res);
+      if (FAILED(hr))
          goto cleanup;
    } else {
-      if (FAILED(ID3D12Device1_CreateHeap(device->dev, &heap_desc,
-                                          &IID_ID3D12Heap,
-                                          (void **)&mem->heap)))
+      hr = ID3D12Device1_CreateHeap(device->dev, &heap_desc,
+                                    &IID_ID3D12Heap,
+                                    (void **)&mem->heap);
+      if (FAILED(hr))
          goto cleanup;
    }
 
@@ -3577,11 +3610,11 @@ dzn_device_memory_create(struct dzn_device *device,
          res_desc.SampleDesc.Quality = 0;
          res_desc.Flags = D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE;
          res_desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-         HRESULT hr = ID3D12Device1_CreatePlacedResource(device->dev, mem->heap, 0, &res_desc,
-                                                         D3D12_RESOURCE_STATE_COMMON,
-                                                         NULL,
-                                                         &IID_ID3D12Resource,
-                                                         (void **)&mem->map_res);
+         hr = ID3D12Device1_CreatePlacedResource(device->dev, mem->heap, 0, &res_desc,
+                                                 D3D12_RESOURCE_STATE_COMMON,
+                                                 NULL,
+                                                 &IID_ID3D12Resource,
+                                                 (void **)&mem->map_res);
          if (FAILED(hr))
             goto cleanup;
       }
@@ -3598,8 +3631,9 @@ dzn_device_memory_create(struct dzn_device *device,
       const SECURITY_ATTRIBUTES *pAttributes = NULL;
       const wchar_t *name = NULL;
 #endif
-      if (FAILED(ID3D12Device_CreateSharedHandle(device->dev, shareable, pAttributes,
-                                                 dwAccess, name, &mem->export_handle)))
+      hr = ID3D12Device_CreateSharedHandle(device->dev, shareable, pAttributes,
+                                           dwAccess, name, &mem->export_handle);
+      if (FAILED(hr))
          goto cleanup;
 
 #ifdef __linux__
@@ -3635,6 +3669,8 @@ cleanup:
       CloseHandle(handle_from_name);
 #endif
    dzn_device_memory_destroy(mem, pAllocator);
+   /* vkAllocateMemory cannot return VK_ERROR_DEVICE_LOST, only record it. */
+   dzn_device_check_hr(device, hr);
    return vk_error(device, error);
 }
 
@@ -3695,8 +3731,12 @@ dzn_MapMemory(VkDevice _device,
    range.Begin = offset;
    range.End = offset + size;
    void *map = NULL;
-   if (FAILED(ID3D12Resource_Map(mem->map_res, 0, &range, &map)))
+   HRESULT hr = ID3D12Resource_Map(mem->map_res, 0, &range, &map);
+   if (FAILED(hr)) {
+      /* vkMapMemory cannot return VK_ERROR_DEVICE_LOST, only record it. */
+      dzn_device_check_hr(device, hr);
       return vk_error(device, VK_ERROR_MEMORY_MAP_FAILED);
+   }
 
    mem->map = map;
    mem->map_size = size;
