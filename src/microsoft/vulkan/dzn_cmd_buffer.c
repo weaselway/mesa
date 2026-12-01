@@ -3887,10 +3887,15 @@ dzn_cmd_buffer_update_pipeline(struct dzn_cmd_buffer *cmdbuf, uint32_t bindpoint
 
    if (old_pipeline_state != new_pipeline_state) {
       ID3D12GraphicsCommandList1_SetPipelineState(cmdbuf->cmdlist, pipeline->state);
-      /* The bias depends on the pipeline's depth bias enable. */
-      if (bindpoint == VK_PIPELINE_BIND_POINT_GRAPHICS && cmdbuf->cmdlist9)
-         cmdbuf->state.dirty |= DZN_CMD_DIRTY_DEPTH_BIAS;
       cmdbuf->state.pipeline = pipeline;
+      if (bindpoint == VK_PIPELINE_BIND_POINT_GRAPHICS) {
+         struct dzn_physical_device *pdev =
+            container_of(device->vk.physical, struct dzn_physical_device, vk);
+         const struct dzn_graphics_pipeline *gfx =
+            (const struct dzn_graphics_pipeline *)pipeline;
+         if (pdev->options16.DynamicDepthBiasSupported && gfx->zsa.dynamic_depth_bias)
+            cmdbuf->state.dirty |= DZN_CMD_DIRTY_DEPTH_BIAS;
+      }
    }
 
    /* Deferring this until after the pipeline has been set due to an NVIDIA driver bug
@@ -4259,13 +4264,10 @@ dzn_cmd_buffer_update_depth_bounds(struct dzn_cmd_buffer *cmdbuf)
 static void
 dzn_cmd_buffer_update_depth_bias(struct dzn_cmd_buffer *cmdbuf)
 {
-   struct dzn_physical_device *pdev =
-      container_of(cmdbuf->vk.base.device->physical, struct dzn_physical_device, vk);
-   const struct dzn_graphics_pipeline *pipeline =
-      (const struct dzn_graphics_pipeline *)cmdbuf->state.pipeline;
-
+   const struct dzn_graphics_pipeline *pipeline = (const struct dzn_graphics_pipeline *)
+      cmdbuf->state.bindpoint[VK_PIPELINE_BIND_POINT_GRAPHICS].pipeline;
    if ((cmdbuf->state.dirty & DZN_CMD_DIRTY_DEPTH_BIAS) &&
-       pdev->options16.DynamicDepthBiasSupported && pipeline->zsa.dynamic_depth_bias) {
+       pipeline->zsa.dynamic_depth_bias) {
       assert(cmdbuf->cmdlist9);
       bool enable = (pipeline->dyn.mask & DZN_DYN_DEPTH_BIAS_ENABLE) ?
                     cmdbuf->state.pipeline_variant.dyn.depth_bias_enable :
