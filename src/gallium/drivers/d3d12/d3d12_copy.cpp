@@ -393,8 +393,10 @@ d3d12_direct_copy(struct d3d12_context *ctx,
    if (src->base.b.target == PIPE_BUFFER) {
       copy_buffer_region_no_barriers(ctx, dst, pdst_box->x,
                                      src, psrc_box->x, psrc_box->width);
-      util_range_add(&dst->base.b, &dst->valid_buffer_range,
-                     pdst_box->x, pdst_box->x + psrc_box->width);
+      if (d3d12_buffer_maps_directly(&dst->base.b))
+         util_range_add(&dst->base.b, &dst->valid_buffer_range,
+                        (unsigned)pdst_box->x,
+                        (unsigned)pdst_box->x + (unsigned)pdst_box->width);
    } else if (dst->base.b.target == PIPE_BUFFER) {
       /* Texture -> buffer. pdst_box->x is a byte offset, as for the
        * buffer -> buffer case above. */
