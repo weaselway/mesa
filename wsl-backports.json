@@ -189,6 +189,11 @@
       "sha": "acebe8ed4be1d7bd634da0743024c60cbccc7b2c",
       "subject": "microsoft/compiler: Fix dxil_nir_lower_var_bit_size deref and initializer handling",
       "why": "wrong deref and initializer handling in lower_var_bit_size"
+    },
+    {
+      "sha": "89fcf18dfb4798226af18b1addb1963103ec5379",
+      "subject": "microsoft/compiler: Check allocations in GLSL type and const helpers",
+      "why": "unchecked allocations in the compiler"
     }
   ],
   "skip": []
