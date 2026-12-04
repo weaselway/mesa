@@ -164,6 +164,11 @@
       "sha": "1988f68d095bf04092003ea49db52e73825f4a13",
       "subject": "microsoft/compiler: Avoid duplicating TCS atomics across HS split",
       "why": "TCS atomics ran twice after the hull shader split"
+    },
+    {
+      "sha": "86cc7324f655e06718cfefaf7582a467680d5ffb",
+      "subject": "d3d12: fix predication flush hazard and buffer ref leaks in compute transforms",
+      "why": "missing flush with predication, leaked buffer references in compute transforms"
     }
   ],
   "skip": []
