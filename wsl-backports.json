@@ -179,6 +179,11 @@
       "sha": "836edaff23eff345702af7853fcc5d3259602cf0",
       "subject": "d3d12: Treat sample_count 1 as non-multisampled in is_format_supported",
       "why": "1-sample formats reported as multisampled"
+    },
+    {
+      "sha": "322105c9a68a85d696e559ae8c13536f4852b51d",
+      "subject": "microsoft/compiler: Fix 64-bit array flattening in dxil_nir",
+      "why": "wrong 64-bit array flattening"
     }
   ],
   "skip": []
