@@ -214,6 +214,11 @@
       "sha": "17a85560bba585759ffb6465e28138af34a8d8c0",
       "subject": "microsoft/compiler: Assume scalar alignment when deref align is unknown",
       "why": "wrong alignment assumed when a deref's is unknown"
+    },
+    {
+      "sha": "7ba3a0ab498d02f10762ba96494306adadc4df7b",
+      "subject": "microsoft/compiler: Drop constant out-of-bounds shared memory accesses",
+      "why": "constant out-of-bounds shared memory accesses"
     }
   ],
   "skip": []
