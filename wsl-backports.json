@@ -224,6 +224,11 @@
       "sha": "dccc1fb7dda01b71d1c3cfa7fac0edd45cadec1e",
       "subject": "dzn: Enable bindless for Vulkan 1.2 descriptor indexing sub-features",
       "why": "bindless off for the Vulkan 1.2 descriptor indexing sub-features"
+    },
+    {
+      "sha": "30f76748a5215bb559443278388d38b0cc25b045",
+      "subject": "dzn: Avoid double dzn_meta_finish() on dzn_meta_init() failure",
+      "why": "double free when meta init fails"
     }
   ],
   "skip": []
