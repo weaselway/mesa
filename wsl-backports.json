@@ -204,6 +204,11 @@
       "sha": "49b6a5b3bce708f2a3b1593f66fcb587e16f7459",
       "subject": "d3d12: Use atomic bitmask writes for local BO state masks",
       "why": "race on the per-buffer state masks between threads"
+    },
+    {
+      "sha": "ef672c887c6fe4ee38573903cd4c6b74f1ee0517",
+      "subject": "d3d12: Properly initialize d3d12_desired_resource_state",
+      "why": "uninitialized desired resource state"
     }
   ],
   "skip": []
