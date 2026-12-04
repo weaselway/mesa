@@ -149,6 +149,11 @@
       "sha": "d211037cb3e2e95523bca3e745a3a9f591c3c08a",
       "subject": "d3d12: Avoid recursion when accumulating full query heaps",
       "replaces": "d3d12: fix recursion when a subquery runs out of slots"
+    },
+    {
+      "sha": "50501b5e0fc2f1d327a3cc9b70f6379476972162",
+      "subject": "d3d12: Fix off-by-one in varying info comparison and hashing",
+      "replaces": "d3d12: compare all varying slots"
     }
   ],
   "skip": []
