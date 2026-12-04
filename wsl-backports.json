@@ -144,6 +144,11 @@
       "sha": "4e8582c55488b8ed5288a1aed84e7f0ecd468b15",
       "subject": "dzn: Re-upload push constants after root signature changes",
       "replaces": "dzn: keep push constants across pipelines without push constants"
+    },
+    {
+      "sha": "d211037cb3e2e95523bca3e745a3a9f591c3c08a",
+      "subject": "d3d12: Avoid recursion when accumulating full query heaps",
+      "replaces": "d3d12: fix recursion when a subquery runs out of slots"
     }
   ],
   "skip": []
