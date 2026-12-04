@@ -199,6 +199,11 @@
       "sha": "88f3ced5daeaf18a229ef1cfdfa8bc973253c588",
       "subject": "microsoft/compiler: Handle OOM in dxil_container_add_io_signature()",
       "why": "unchecked allocation in the IO signature"
+    },
+    {
+      "sha": "49b6a5b3bce708f2a3b1593f66fcb587e16f7459",
+      "subject": "d3d12: Use atomic bitmask writes for local BO state masks",
+      "why": "race on the per-buffer state masks between threads"
     }
   ],
   "skip": []
