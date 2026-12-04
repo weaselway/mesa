@@ -184,6 +184,11 @@
       "sha": "322105c9a68a85d696e559ae8c13536f4852b51d",
       "subject": "microsoft/compiler: Fix 64-bit array flattening in dxil_nir",
       "why": "wrong 64-bit array flattening"
+    },
+    {
+      "sha": "acebe8ed4be1d7bd634da0743024c60cbccc7b2c",
+      "subject": "microsoft/compiler: Fix dxil_nir_lower_var_bit_size deref and initializer handling",
+      "why": "wrong deref and initializer handling in lower_var_bit_size"
     }
   ],
   "skip": []
