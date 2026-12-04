@@ -139,6 +139,11 @@
       "sha": "c7ed85d954e4d70a9f6049ac6af9b8745291c784",
       "subject": "dzn: Truncate sub-32-bit UINT clears and guard float round-trip",
       "replaces": "dzn: only check the format's channels before clearing with a copy"
+    },
+    {
+      "sha": "4e8582c55488b8ed5288a1aed84e7f0ecd468b15",
+      "subject": "dzn: Re-upload push constants after root signature changes",
+      "replaces": "dzn: keep push constants across pipelines without push constants"
     }
   ],
   "skip": []
