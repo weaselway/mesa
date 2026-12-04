@@ -154,6 +154,11 @@
       "sha": "50501b5e0fc2f1d327a3cc9b70f6379476972162",
       "subject": "d3d12: Fix off-by-one in varying info comparison and hashing",
       "replaces": "d3d12: compare all varying slots"
+    },
+    {
+      "sha": "a667be68f11224477d19aebaabc96ea2bc9e2fcf",
+      "subject": "d3d12: Fix VP9 UV quantizer delta order when converting pipe to DXVA",
+      "replaces": "d3d12: don't swap the VP9 chroma DC and AC quantizer deltas"
     }
   ],
   "skip": []
