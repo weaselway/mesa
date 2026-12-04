@@ -194,6 +194,11 @@
       "sha": "89fcf18dfb4798226af18b1addb1963103ec5379",
       "subject": "microsoft/compiler: Check allocations in GLSL type and const helpers",
       "why": "unchecked allocations in the compiler"
+    },
+    {
+      "sha": "88f3ced5daeaf18a229ef1cfdfa8bc973253c588",
+      "subject": "microsoft/compiler: Handle OOM in dxil_container_add_io_signature()",
+      "why": "unchecked allocation in the IO signature"
     }
   ],
   "skip": []
