@@ -169,6 +169,11 @@
       "sha": "86cc7324f655e06718cfefaf7582a467680d5ffb",
       "subject": "d3d12: fix predication flush hazard and buffer ref leaks in compute transforms",
       "why": "missing flush with predication, leaked buffer references in compute transforms"
+    },
+    {
+      "sha": "7fb117b38067f6e9b9e0916e4fd3b1870bde427a",
+      "subject": "d3d12: Fix next-stage varying and patch masks in shader key",
+      "why": "wrong varying and patch masks in the shader key"
     }
   ],
   "skip": []
