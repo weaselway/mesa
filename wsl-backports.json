@@ -129,6 +129,11 @@
       "sha": "7d6057af6ae62711ec1d0f2fc895adc5e3857cd8",
       "subject": "dzn: Respect attachment view formats during render-pass resolve",
       "replaces": "dzn: resolve render pass attachments in their view formats"
+    },
+    {
+      "sha": "8d8423cf7837206706e87b668c06912d8b01c93e",
+      "subject": "dzn: Fix color clears for extended-usage and mutable images",
+      "replaces": "dzn: clear color attachments in their view format"
     }
   ],
   "skip": []
