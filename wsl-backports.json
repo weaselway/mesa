@@ -209,6 +209,11 @@
       "sha": "ef672c887c6fe4ee38573903cd4c6b74f1ee0517",
       "subject": "d3d12: Properly initialize d3d12_desired_resource_state",
       "why": "uninitialized desired resource state"
+    },
+    {
+      "sha": "17a85560bba585759ffb6465e28138af34a8d8c0",
+      "subject": "microsoft/compiler: Assume scalar alignment when deref align is unknown",
+      "why": "wrong alignment assumed when a deref's is unknown"
     }
   ],
   "skip": []
