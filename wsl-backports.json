@@ -134,6 +134,11 @@
       "sha": "8d8423cf7837206706e87b668c06912d8b01c93e",
       "subject": "dzn: Fix color clears for extended-usage and mutable images",
       "replaces": "dzn: clear color attachments in their view format"
+    },
+    {
+      "sha": "c7ed85d954e4d70a9f6049ac6af9b8745291c784",
+      "subject": "dzn: Truncate sub-32-bit UINT clears and guard float round-trip",
+      "replaces": "dzn: only check the format's channels before clearing with a copy"
     }
   ],
   "skip": []
