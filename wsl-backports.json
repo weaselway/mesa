@@ -219,6 +219,11 @@
       "sha": "7ba3a0ab498d02f10762ba96494306adadc4df7b",
       "subject": "microsoft/compiler: Drop constant out-of-bounds shared memory accesses",
       "why": "constant out-of-bounds shared memory accesses"
+    },
+    {
+      "sha": "dccc1fb7dda01b71d1c3cfa7fac0edd45cadec1e",
+      "subject": "dzn: Enable bindless for Vulkan 1.2 descriptor indexing sub-features",
+      "why": "bindless off for the Vulkan 1.2 descriptor indexing sub-features"
     }
   ],
   "skip": []
