@@ -249,6 +249,11 @@
       "sha": "be9c2e25f1bd4fd32be5face7e0bd7ec4fd16919",
       "subject": "dzn: Propagate D3D12 device-removed state on submit and memory failures",
       "why": "dzn did not report a lost device on submit and memory failures"
+    },
+    {
+      "sha": "d2036ae7e08b32c418e76d8ab19e6442299171b9",
+      "subject": "dzn: Fix extended-usage format queries and MSAA image creation",
+      "why": "dzn format queries for extended-usage images and MSAA image creation failed"
     }
   ],
   "skip": []
