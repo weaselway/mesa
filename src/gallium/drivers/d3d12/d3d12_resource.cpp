@@ -777,8 +777,9 @@ d3d12_resource_from_handle(struct pipe_screen *pscreen,
 #endif
    } else {
 #ifndef _WIN32
-      /* dzn hands out a dma-buf that wraps the shared handle, so it can carry
-       * implicit fences (dxgdrm ADR 0021). Anything else is opened as is. */
+      /* dzn and our own exports hand out a dma-buf that wraps the shared
+       * handle, so it can carry implicit fences (dxgdrm ADR 0021). Anything
+       * else is opened as is. */
       struct drm_dxgdrm_dmabuf_to_shared args = { (int)handle->handle, -1 };
       if (handle->type == WINSYS_HANDLE_TYPE_FD && screen->dxgdrm_fd >= 0 &&
           drmIoctl(screen->dxgdrm_fd, DRM_IOCTL_DXGDRM_DMABUF_TO_SHARED, &args) == 0)
@@ -1057,11 +1058,16 @@ d3d12_resource_get_handle(struct pipe_screen *pscreen,
       handle->handle = d3d_handle;
 #else
       int fd = (int)(intptr_t)d3d_handle;
-      /* Video planes leave as a real dma-buf that wraps the shared handle
-       * (dxgdrm ADR 0021), as GStreamer's VA plugin takes the memory size from
+      /* Exports leave as a real dma-buf that wraps the shared handle (dxgdrm
+       * ADR 0021). Its reservation object is what implicit sync needs: a
+       * client on a compositor without linux-drm-syncobj-v1 (niri) puts its
+       * fence there with DMA_BUF_IOCTL_IMPORT_SYNC_FILE, and the compositor
+       * polls the dma-buf before sampling it. On a shared handle that ioctl
+       * fails, the fence is lost, and the compositor samples unfinished
+       * frames. GStreamer's VA plugin also takes the memory size from
        * lseek(SEEK_END), which fails on a shared handle. Our import unwraps
        * it again. If wrapping fails, the shared handle goes out as before. */
-      if ((pres->bind & PIPE_BIND_CUSTOM) && screen->dxgdrm_fd >= 0) {
+      if (screen->dxgdrm_fd >= 0) {
          uint32_t gem_handle;
          int dmabuf_fd = -1;
          if (drmPrimeFDToHandle(screen->dxgdrm_fd, fd, &gem_handle) == 0) {

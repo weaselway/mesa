@@ -757,8 +757,8 @@ dri_flush_drawable(struct dri_drawable *dPriv)
  *
  * A dma-buf normally carries its own fences, so handing one to a compositor
  * right after submitting the frame is safe: the importer's own rendering waits
- * on them. That is not true when the "dma-buf" is really a D3D12 shared handle
- * (see d3d12_resource_get_handle) -- it has no fence attached, the compositor
+ * on them. That is not true when the dma-buf wraps a D3D12 shared handle
+ * (see d3d12_resource_get_handle) -- d3d12 attaches no fence, the compositor
  * runs on a separate device and queue, and it will happily sample a frame that
  * is still being drawn. Waiting here is what keeps that from tearing.
  */
