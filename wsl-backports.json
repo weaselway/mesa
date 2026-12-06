@@ -229,6 +229,11 @@
       "sha": "30f76748a5215bb559443278388d38b0cc25b045",
       "subject": "dzn: Avoid double dzn_meta_finish() on dzn_meta_init() failure",
       "why": "double free when meta init fails"
+    },
+    {
+      "sha": "f56e989f22122e9c98fdff1a6c6c40e38bad19a8",
+      "subject": "d3d12: Size var_split_state for tessellation patch varyings",
+      "why": "stack overflow when splitting tessellation patch varyings"
     }
   ],
   "skip": []
