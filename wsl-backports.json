@@ -274,6 +274,11 @@
       "sha": "c966dc2cb15459e491ad07290a570393b96b5f6a",
       "subject": "microsoft/compiler: Use DXIL_IO_ROW_COMPONENTS for I/O vector width",
       "why": "prerequisite of 740b6ae085b: defines DXIL_IO_ROW_COMPONENTS"
+    },
+    {
+      "sha": "8792b25de8aa290f601ee5d4d2f5d1cd64694605",
+      "subject": "d3d12: Use DXIL_IO_ROW_COMPONENTS for I/O vector width",
+      "why": "prerequisite of 740b6ae085b: d3d12 I/O bitsets sized for patch varyings"
     }
   ],
   "skip": []
