@@ -264,6 +264,11 @@
       "sha": "a1bcbba4d02959a07289cf9306794900b17efcce",
       "subject": "d3d12: don't set FS provoking vertex for lowered polygon fill modes",
       "why": "provoking vertex out of range with polygon fill lowered to points or lines"
+    },
+    {
+      "sha": "88cac0c436c7fcf6f8b196808aeb525babf84a6b",
+      "subject": "d3d12: Keep valid_buffer_range in sync across copies, replaces, and TC maps",
+      "why": "valid_buffer_range out of sync across copies, replaces and TC maps (GPU write race)"
     }
   ],
   "skip": []
