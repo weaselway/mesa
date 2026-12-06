@@ -943,9 +943,11 @@ d3d12_draw_vbo(struct pipe_context *pctx,
           !u_trim_pipe_prim((enum mesa_prim)dinfo->mode, (unsigned *)&draws[0].count))
          return;
 
+      enum mesa_prim saved_initial_api_prim = ctx->initial_api_prim;
       ctx->initial_api_prim = (enum mesa_prim)dinfo->mode;
       util_primconvert_save_rasterizer_state(ctx->primconvert, &ctx->gfx_pipeline_state.rast->base);
       util_primconvert_draw_vbo(ctx->primconvert, dinfo, drawid_offset, indirect, draws, num_draws);
+      ctx->initial_api_prim = saved_initial_api_prim;
       return;
    }
 
@@ -979,11 +981,8 @@ d3d12_draw_vbo(struct pipe_context *pctx,
    }
 
    struct d3d12_rasterizer_state *rast = ctx->gfx_pipeline_state.rast;
-   if (rast->twoface_back) {
-      enum mesa_prim saved_mode = ctx->initial_api_prim;
+   if (rast->twoface_back)
       twoface_emulation(ctx, rast, dinfo, indirect, &draws[0]);
-      ctx->initial_api_prim = saved_mode;
-   }
 
    if (ctx->pstipple.enabled && ctx->gfx_pipeline_state.rast->base.poly_stipple_enable)
       ctx->shader_dirty[MESA_SHADER_FRAGMENT] |= D3D12_SHADER_DIRTY_SAMPLER_VIEWS |
@@ -1001,7 +1000,6 @@ d3d12_draw_vbo(struct pipe_context *pctx,
    }
 
    if (!d3d12_select_shader_variants(ctx, dinfo)) {
-      ctx->initial_api_prim = MESA_PRIM_COUNT;
       pipe_resource_reference(&patched_indirect.buffer, NULL);
       return;
    }
@@ -1013,9 +1011,6 @@ d3d12_draw_vbo(struct pipe_context *pctx,
          ctx->state_dirty |= D3D12_DIRTY_SHADER;
       }
    }
-
-   /* Reset to an invalid value after it's been used */
-   ctx->initial_api_prim = MESA_PRIM_COUNT;
 
    /* Copy the stream output info from the current vertex/geometry shader */
    if (ctx->state_dirty & D3D12_DIRTY_SHADER) {
