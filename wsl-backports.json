@@ -239,6 +239,11 @@
       "sha": "83c466801bf68c7f53a9f205f4dd62a2889c16d0",
       "subject": "microsoft/compiler: Use nir_variable_count_slots() for IO liveness masks",
       "why": "IO liveness masks too small for wide tessellation varyings"
+    },
+    {
+      "sha": "740b6ae085b84b7223462723ee882add85e1635e",
+      "subject": "microsoft, d3d12: Widen TES inputs to match wider HS output signatures",
+      "why": "TES inputs narrower than the HS output signature"
     }
   ],
   "skip": []
