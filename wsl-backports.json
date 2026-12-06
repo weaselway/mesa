@@ -259,6 +259,11 @@
       "sha": "e4b8b79271b94c3c74676021c3eff875a06106db",
       "subject": "d3d12: treat nr_samples 0 and 1 as equivalent in copy_subregion_no_barriers",
       "why": "assert in the video decoder's copy fallback for texture arrays"
+    },
+    {
+      "sha": "a1bcbba4d02959a07289cf9306794900b17efcce",
+      "subject": "d3d12: don't set FS provoking vertex for lowered polygon fill modes",
+      "why": "provoking vertex out of range with polygon fill lowered to points or lines"
     }
   ],
   "skip": []
