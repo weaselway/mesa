@@ -181,22 +181,22 @@ d3d12_flush_cmdlist(struct d3d12_context *ctx)
 
    /* A dma-buf normally carries implicit fences, so a producer may hand a buffer
     * to a compositor as soon as the frame is submitted -- the importer's own
-    * rendering waits on them. Our "dma-buf" is a D3D12 shared handle with no
-    * fence attached (d3d12_resource_get_handle), and the compositor runs on a
-    * separate device and queue, so nothing downstream can know when this
+    * rendering waits on them. Our dma-buf wraps a D3D12 shared handle, and we
+    * attach no fence to it (d3d12_resource_get_handle). The compositor runs on
+    * a separate device and queue, so nothing downstream can know when this
     * submission lands.
     *
     * Blocking here is what holds the frame back for a client that cannot say
     * "wait for this" any other way -- which is most of them, since the usual
-    * channel is the dma-buf's own implicit fence, and ours carries none.
+    * channel is the dma-buf's own implicit fence, and we attach none.
     *
-    * A client doing explicit synchronization does not need it. With the dxgdrm
-    * node present, d3d12 fences export as real sync_files, mutter advertises
-    * linux-drm-syncobj-v1, and Chromium hands its acquire fence over the
-    * protocol (SyncMethod::kSyncobj) instead of trying to stuff it into the
-    * buffer with DMA_BUF_IOCTL_IMPORT_SYNC_FILE, which cannot work on a D3D12
-    * shared handle. The compositor then waits on the fence itself and stalling
-    * here buys nothing but latency. The signal is learned per bo: the exported
+    * A client that asks for a fence does not need it. With the dxgdrm node
+    * present, d3d12 fences export as real sync_files. Chromium hands its
+    * acquire fence over linux-drm-syncobj-v1 where the compositor offers it
+    * (mutter), and otherwise puts it into the dma-buf with
+    * DMA_BUF_IOCTL_IMPORT_SYNC_FILE (niri), which works because the export is
+    * a real dma-buf. Either way the compositor waits on the fence itself and
+    * stalling here buys nothing but latency. The signal is learned per bo: the exported
     * bos a context writes are collected until it hands out a fence (see
     * d3d12_flush()), and exporting that fence as a sync_file marks them
     * explicit_sync. Later writes to them skip the stall. So the first frame
