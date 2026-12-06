@@ -234,6 +234,11 @@
       "sha": "f56e989f22122e9c98fdff1a6c6c40e38bad19a8",
       "subject": "d3d12: Size var_split_state for tessellation patch varyings",
       "why": "stack overflow when splitting tessellation patch varyings"
+    },
+    {
+      "sha": "83c466801bf68c7f53a9f205f4dd62a2889c16d0",
+      "subject": "microsoft/compiler: Use nir_variable_count_slots() for IO liveness masks",
+      "why": "IO liveness masks too small for wide tessellation varyings"
     }
   ],
   "skip": []
