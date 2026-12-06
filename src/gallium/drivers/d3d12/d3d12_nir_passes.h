@@ -95,6 +95,9 @@ void
 d3d12_split_gs_instances(nir_shader *shader, unsigned prim_vertices);
 
 bool
+d3d12_lower_quad_primitive_id(nir_shader *nir);
+
+bool
 d3d12_lower_triangle_strip(nir_shader *shader);
 
 bool
