@@ -244,6 +244,11 @@
       "sha": "740b6ae085b84b7223462723ee882add85e1635e",
       "subject": "microsoft, d3d12: Widen TES inputs to match wider HS output signatures",
       "why": "TES inputs narrower than the HS output signature"
+    },
+    {
+      "sha": "be9c2e25f1bd4fd32be5face7e0bd7ec4fd16919",
+      "subject": "dzn: Propagate D3D12 device-removed state on submit and memory failures",
+      "why": "dzn did not report a lost device on submit and memory failures"
     }
   ],
   "skip": []
