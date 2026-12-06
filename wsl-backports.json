@@ -254,6 +254,11 @@
       "sha": "d2036ae7e08b32c418e76d8ab19e6442299171b9",
       "subject": "dzn: Fix extended-usage format queries and MSAA image creation",
       "why": "dzn format queries for extended-usage images and MSAA image creation failed"
+    },
+    {
+      "sha": "e4b8b79271b94c3c74676021c3eff875a06106db",
+      "subject": "d3d12: treat nr_samples 0 and 1 as equivalent in copy_subregion_no_barriers",
+      "why": "assert in the video decoder's copy fallback for texture arrays"
     }
   ],
   "skip": []
