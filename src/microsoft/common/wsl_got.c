@@ -8,6 +8,8 @@
 #include <dlfcn.h>
 #include <stdint.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 bool
 wsl_got_pin_self(void)
@@ -85,4 +87,19 @@ wsl_got_is_relro(const struct link_map *lm, void **slot)
    struct relro relro = {.base = lm->l_addr};
    dl_iterate_phdr(find_relro, &relro);
    return (uintptr_t)slot >= relro.start && (uintptr_t)slot < relro.end;
+}
+
+bool
+wsl_got_store(const struct link_map *lm, void **slot, void *value)
+{
+   /* Libraries linked with BIND_NOW and RELRO have a read-only GOT. */
+   bool relro = wsl_got_is_relro(lm, slot);
+   long page_size = sysconf(_SC_PAGESIZE);
+   void *page = (void *)((uintptr_t)slot & ~(uintptr_t)(page_size - 1));
+   if (relro && mprotect(page, page_size, PROT_READ | PROT_WRITE) != 0)
+      return false;
+   __atomic_store_n(slot, value, __ATOMIC_RELEASE);
+   if (relro)
+      mprotect(page, page_size, PROT_READ);
+   return true;
 }
