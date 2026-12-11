@@ -9,11 +9,8 @@
 #include <dlfcn.h>
 #include <link.h>
 #include <pthread.h>
-#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
-#include <unistd.h>
 
 #include "util/log.h"
 #include "util/simple_mtx.h"
@@ -82,16 +79,8 @@ patch(const char *path)
    }
 
    /* The driver is linked with BIND_NOW and RELRO, so the GOT is read-only. */
-   bool relro = wsl_got_is_relro(lm, slot);
-   long page_size = sysconf(_SC_PAGESIZE);
-   void *page = (void *)((uintptr_t)slot & ~(uintptr_t)(page_size - 1));
-   if (relro && mprotect(page, page_size, PROT_READ | PROT_WRITE) != 0) {
+   if (!wsl_got_store(lm, slot, (void *)recursive_mutex_init))
       mesa_logw("intel_dxva_mutex: GOT of %s is read-only, video may hang", path);
-   } else {
-      __atomic_store_n(slot, (void *)recursive_mutex_init, __ATOMIC_RELEASE);
-      if (relro)
-         mprotect(page, page_size, PROT_READ);
-   }
    dlclose(handle);
 }
 
