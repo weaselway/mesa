@@ -21,6 +21,9 @@ void **wsl_got_find_slot(const struct link_map *lm, const char *name);
  */
 bool wsl_got_is_relro(const struct link_map *lm, void **slot);
 
+/* Stores value in the slot, making a RELRO slot writable for the store. */
+bool wsl_got_store(const struct link_map *lm, void **slot, void *value);
+
 /* Keeps the Mesa library that contains this code loaded for good. A slot
  * patched to point into it would otherwise dangle once the Vulkan loader or
  * glvnd unloads it, and after a reload at the same address the old hook looks
