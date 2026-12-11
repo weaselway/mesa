@@ -24,7 +24,9 @@
  * node. libdxcore.so opens /dev/dxg while it loads, too early for a hook,
  * but the sandbox's /dev is a tmpfs the app owns, so we add a link to the
  * copy there. libd3d12core.so loads the vendor driver from the /usr/lib/wsl/drivers path
- * the host reports, which we rewrite through its GOT slot for dlopen.
+ * the host reports, and the vendor's libraries load each other by such paths
+ * too, so we rewrite them through the GOT slot for dlopen of each WSL library
+ * loaded through the hook.
  */
 #define WSL_PREFIX "/usr/lib/wsl/"
 #define DXG "/dev/dxg"
@@ -32,36 +34,51 @@
 
 static char root[PATH_MAX];
 
-/* shortcut: the loader now sees us as the caller, so names without a slash
- * no longer search libd3d12core.so's RUNPATH ($ORIGIN). The WSL libraries
- * it loads by name are loaded already; others would need that search.
- */
+static void *hook_dlopen(const char *path, int flags);
+
+/* Points the library's dlopen calls at hook_dlopen, if it is one of WSL's. */
+static bool
+patch(void *handle)
+{
+   struct link_map *lm;
+   if (!handle || dlinfo(handle, RTLD_DI_LINKMAP, &lm) != 0)
+      return false;
+   if (strncmp(lm->l_name, root, strlen(root)) != 0)
+      return true;
+
+   void **slot = wsl_got_find_slot(lm, "dlopen");
+   if (!slot)
+      return true;
+   return wsl_got_pin_self() && wsl_got_store(lm, slot, (void *)hook_dlopen);
+}
+
 static void *
 hook_dlopen(const char *path, int flags)
 {
    char redirected[PATH_MAX];
+   Dl_info caller;
    if (path && strncmp(path, WSL_PREFIX, strlen(WSL_PREFIX)) == 0 &&
        snprintf(redirected, sizeof(redirected), "%s/%s", root,
-                path + strlen(WSL_PREFIX)) < (int)sizeof(redirected))
+                path + strlen(WSL_PREFIX)) < (int)sizeof(redirected)) {
       path = redirected;
-   return dlopen(path, flags);
-}
+   } else if (path && !strchr(path, '/') &&
+              dladdr(__builtin_return_address(0), &caller) && caller.dli_fname &&
+              strrchr(caller.dli_fname, '/')) {
+      /* The loader sees us as the caller, so it no longer searches the
+       * caller's RUNPATH, $ORIGIN for WSL's libraries. Search it here.
+       */
+      int dir = strrchr(caller.dli_fname, '/') - caller.dli_fname;
+      if (snprintf(redirected, sizeof(redirected), "%.*s/%s", dir, caller.dli_fname,
+                   path) < (int)sizeof(redirected) &&
+          access(redirected, F_OK) == 0)
+         path = redirected;
+   }
 
-static bool
-patch(const char *library, const char *name, void *hook)
-{
-   /* Never closed: the hook must stay as long as the library is loaded. */
-   void *handle = dlopen(library, RTLD_LAZY | RTLD_LOCAL);
-   struct link_map *lm;
-   if (!handle || dlinfo(handle, RTLD_DI_LINKMAP, &lm) != 0)
-      return false;
-
-   void **slot = wsl_got_find_slot(lm, name);
-   if (!slot || wsl_got_is_relro(lm, slot) || !wsl_got_pin_self())
-      return false;
-
-   __atomic_store_n(slot, hook, __ATOMIC_RELEASE);
-   return true;
+   void *handle = dlopen(path, flags);
+   /* Not fatal: only that library's own loads stay unredirected. */
+   if (handle && !patch(handle))
+      mesa_logw("wsl: cannot redirect the loads of %s", path);
+   return handle;
 }
 
 static void
@@ -90,7 +107,8 @@ install(void)
    snprintf(d3d12, sizeof(d3d12), "%s/lib/libd3d12.so", root);
    if ((access(DXG, F_OK) != 0 && access(SANDBOX_DXG, F_OK) == 0 &&
         symlink("dri/dxg", DXG) != 0 && errno != EEXIST) ||
-       !patch(core, "dlopen", (void *)hook_dlopen) || !dlopen(d3d12, RTLD_LAZY | RTLD_LOCAL))
+       /* Never closed: the hook must stay as long as the library is loaded. */
+       !patch(dlopen(core, RTLD_LAZY | RTLD_LOCAL)) || !dlopen(d3d12, RTLD_LAZY | RTLD_LOCAL))
       mesa_logw("wsl: cannot redirect WSL's paths into the sandbox, D3D12 will fail");
 }
 
