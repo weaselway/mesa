@@ -10,11 +10,6 @@
       "replaces": "dzn: expose fullDrawIndexUint32"
     },
     {
-      "sha": "e9f5b8632e10397af9bb62678ea6e338c50a275a",
-      "subject": "dzn: Open host-imported heaps with the exact allocation size",
-      "why": "26.3.1 lacks it; mesa-26.2.8 has it"
-    },
-    {
       "sha": "69ae37ffe5965d1d866898bb164ea9ba8bfe9c6b",
       "subject": "vulkan/wsi/win32: Fix DXGI blit image usage2 and dedicated memory target",
       "why": "26.3.1 lacks it; mesa-26.2.8 has it"
