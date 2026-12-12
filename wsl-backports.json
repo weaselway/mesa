@@ -10,11 +10,6 @@
       "replaces": "dzn: expose fullDrawIndexUint32"
     },
     {
-      "sha": "52746933b2d30c1a768bae04d2f8a99c3b1e09be",
-      "subject": "dzn: Preserve bound descriptor heaps and dirty other bindpoint on switch",
-      "why": "26.3.1 lacks it; mesa-26.2.8 has it"
-    },
-    {
       "sha": "4738681aa33ff148e6c1e0d918b57ff340a68f46",
       "subject": "dzn: Track and free cached graphics pipeline DXIL bytecodes",
       "why": "26.3.1 lacks it; mesa-26.2.8 has it"
