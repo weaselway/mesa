@@ -10,11 +10,6 @@
       "replaces": "dzn: expose fullDrawIndexUint32"
     },
     {
-      "sha": "be909f5694db1ac2fd6dcef6bc80f5d56c9922b3",
-      "subject": "d3d12/video_proc: Use get_resources() instead of casting pipe_video_buffer",
-      "why": "26.3.1 lacks it; mesa-26.2.8 has it"
-    },
-    {
       "sha": "6469795b0993d20fe39bbcea2f80bfbb56469937",
       "subject": "d3d12: Check blit view formats in resolve_supported()",
       "why": "26.3.1 lacks it; mesa-26.2.8 has it"
