@@ -10,11 +10,6 @@
       "replaces": "dzn: expose fullDrawIndexUint32"
     },
     {
-      "sha": "69ae37ffe5965d1d866898bb164ea9ba8bfe9c6b",
-      "subject": "vulkan/wsi/win32: Fix DXGI blit image usage2 and dedicated memory target",
-      "why": "26.3.1 lacks it; mesa-26.2.8 has it"
-    },
-    {
       "sha": "a46ff935449d37ae9d70c12bc4b4bc9714c2941a",
       "subject": "d3d12: Derive MAX_DESCRIPTOR_TABLES from binding types",
       "why": "26.3.1 lacks it; mesa-26.2.8 has it"
