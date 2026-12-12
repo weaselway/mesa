@@ -10,11 +10,6 @@
       "replaces": "dzn: expose fullDrawIndexUint32"
     },
     {
-      "sha": "4738681aa33ff148e6c1e0d918b57ff340a68f46",
-      "subject": "dzn: Track and free cached graphics pipeline DXIL bytecodes",
-      "why": "26.3.1 lacks it; mesa-26.2.8 has it"
-    },
-    {
       "sha": "25882ee52dc088e4342473498465118a554eb70f",
       "subject": "dzn: Fix link_hashes array dimensions in graphics pipeline compile",
       "why": "26.3.1 lacks it; mesa-26.2.8 has it"
