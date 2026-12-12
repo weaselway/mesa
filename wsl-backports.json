@@ -1,6 +1,7 @@
 {
   "branches": [
-    "mesa-26.2.8-wsl"
+    "mesa-26.2.8-wsl",
+    "mesa-26.3.2-wsl"
   ],
   "upstream": [
     {
