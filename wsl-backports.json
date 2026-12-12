@@ -10,11 +10,6 @@
       "replaces": "dzn: expose fullDrawIndexUint32"
     },
     {
-      "sha": "8dd7b759157fe6948c1e8ba7e1123aef054eb7a2",
-      "subject": "dzn: Fix enhanced barriers on simultaneous-access textures",
-      "why": "26.3.1 lacks it; mesa-26.2.8 has it"
-    },
-    {
       "sha": "e9f5b8632e10397af9bb62678ea6e338c50a275a",
       "subject": "dzn: Open host-imported heaps with the exact allocation size",
       "why": "26.3.1 lacks it; mesa-26.2.8 has it"
