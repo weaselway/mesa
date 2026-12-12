@@ -10,11 +10,6 @@
       "replaces": "dzn: expose fullDrawIndexUint32"
     },
     {
-      "sha": "3045c75183b79517b95f93665062b3da8e3165fe",
-      "subject": "dzn: Free transition barriers when hash insertion fails",
-      "why": "26.3.1 lacks it; mesa-26.2.8 has it"
-    },
-    {
       "sha": "8dd7b759157fe6948c1e8ba7e1123aef054eb7a2",
       "subject": "dzn: Fix enhanced barriers on simultaneous-access textures",
       "why": "26.3.1 lacks it; mesa-26.2.8 has it"
