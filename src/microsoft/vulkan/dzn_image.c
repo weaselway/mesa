@@ -161,12 +161,13 @@ dzn_image_create(struct dzn_device *device,
          dzn_image_get_dxgi_format(pdev, image->vk.format, usage, 0);
 
       for (uint32_t f = 0; f <= compat_format_count; f++) {
+         bool needs_copy;
          DXGI_FORMAT dxgi_fmt =
             dzn_image_get_logic_op_rtv_format(pdev,
                                               f < compat_format_count ?
                                               compat_formats[f] : image->vk.format,
-                                              pCreateInfo->samples);
-         bool listed = dxgi_fmt == DXGI_FORMAT_UNKNOWN ||
+                                              pCreateInfo->samples, &needs_copy);
+         bool listed = dxgi_fmt == DXGI_FORMAT_UNKNOWN || needs_copy ||
             (image->castable_format_count == 0 &&
              dzn_get_typeless_dxgi_format(dxgi_fmt) ==
              dzn_get_typeless_dxgi_format(image_fmt));
@@ -372,59 +373,72 @@ dzn_image_create(struct dzn_device *device,
  * if it cannot take part in one. A normalized format gets an integer format
  * of the same size; the fragment shader then has to convert its output, see
  * dzn_nir_lower_logic_op_outputs().
+ *
+ * needs_copy tells whether D3D12 cannot view the attachment with that
+ * format, so that the draw has to go to a copy of it.
  */
 DXGI_FORMAT
 dzn_image_get_logic_op_rtv_format(const struct dzn_physical_device *pdev,
-                                  VkFormat format, uint32_t samples)
+                                  VkFormat format, uint32_t samples,
+                                  bool *needs_copy)
 {
+   const struct dzn_instance *instance =
+      container_of(pdev->vk.instance, struct dzn_instance, vk);
    DXGI_FORMAT dxgi_fmt =
       dzn_image_get_dxgi_format(pdev, format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
                                 VK_IMAGE_ASPECT_COLOR_BIT);
    DXGI_FORMAT rtv_fmt = DXGI_FORMAT_UNKNOWN;
+   bool castable = pdev->options3.CastingFullyTypedFormatSupported;
 
+   *needs_copy = false;
    if (util_format_is_pure_integer(vk_format_to_pipe_format(format)))
       return dxgi_fmt;
 
-   if (pdev->options3.CastingFullyTypedFormatSupported) {
-      switch (dxgi_fmt) {
-      case DXGI_FORMAT_R8_UNORM: rtv_fmt = DXGI_FORMAT_R8_UINT; break;
-      case DXGI_FORMAT_R8_SNORM: rtv_fmt = DXGI_FORMAT_R8_SINT; break;
-      case DXGI_FORMAT_R8G8_UNORM: rtv_fmt = DXGI_FORMAT_R8G8_UINT; break;
-      case DXGI_FORMAT_R8G8_SNORM: rtv_fmt = DXGI_FORMAT_R8G8_SINT; break;
-      case DXGI_FORMAT_R8G8B8A8_UNORM: rtv_fmt = DXGI_FORMAT_R8G8B8A8_UINT; break;
-      case DXGI_FORMAT_R8G8B8A8_SNORM: rtv_fmt = DXGI_FORMAT_R8G8B8A8_SINT; break;
-      case DXGI_FORMAT_R16_UNORM: rtv_fmt = DXGI_FORMAT_R16_UINT; break;
-      case DXGI_FORMAT_R16_SNORM: rtv_fmt = DXGI_FORMAT_R16_SINT; break;
-      case DXGI_FORMAT_R16G16_UNORM: rtv_fmt = DXGI_FORMAT_R16G16_UINT; break;
-      case DXGI_FORMAT_R16G16_SNORM: rtv_fmt = DXGI_FORMAT_R16G16_SINT; break;
-      case DXGI_FORMAT_R16G16B16A16_UNORM: rtv_fmt = DXGI_FORMAT_R16G16B16A16_UINT; break;
-      case DXGI_FORMAT_R16G16B16A16_SNORM: rtv_fmt = DXGI_FORMAT_R16G16B16A16_SINT; break;
-      case DXGI_FORMAT_R10G10B10A2_UNORM: rtv_fmt = DXGI_FORMAT_R10G10B10A2_UINT; break;
-      default: break;
-      }
+   switch (dxgi_fmt) {
+   case DXGI_FORMAT_R8_UNORM: rtv_fmt = DXGI_FORMAT_R8_UINT; break;
+   case DXGI_FORMAT_R8_SNORM: rtv_fmt = DXGI_FORMAT_R8_SINT; break;
+   case DXGI_FORMAT_R8G8_UNORM: rtv_fmt = DXGI_FORMAT_R8G8_UINT; break;
+   case DXGI_FORMAT_R8G8_SNORM: rtv_fmt = DXGI_FORMAT_R8G8_SINT; break;
+   case DXGI_FORMAT_R8G8B8A8_UNORM: rtv_fmt = DXGI_FORMAT_R8G8B8A8_UINT; break;
+   case DXGI_FORMAT_R8G8B8A8_SNORM: rtv_fmt = DXGI_FORMAT_R8G8B8A8_SINT; break;
+   case DXGI_FORMAT_R16_UNORM: rtv_fmt = DXGI_FORMAT_R16_UINT; break;
+   case DXGI_FORMAT_R16_SNORM: rtv_fmt = DXGI_FORMAT_R16_SINT; break;
+   case DXGI_FORMAT_R16G16_UNORM: rtv_fmt = DXGI_FORMAT_R16G16_UINT; break;
+   case DXGI_FORMAT_R16G16_SNORM: rtv_fmt = DXGI_FORMAT_R16G16_SINT; break;
+   case DXGI_FORMAT_R16G16B16A16_UNORM: rtv_fmt = DXGI_FORMAT_R16G16B16A16_UINT; break;
+   case DXGI_FORMAT_R16G16B16A16_SNORM: rtv_fmt = DXGI_FORMAT_R16G16B16A16_SINT; break;
+   case DXGI_FORMAT_R10G10B10A2_UNORM: rtv_fmt = DXGI_FORMAT_R10G10B10A2_UINT; break;
+   default:
+      /* The formats below are not of the attachment format's family, so
+       * D3D12 only takes them from the image's list of castable formats.
+       *
+       * shortcut: an imported resource has the list of its creator, and
+       * D3D12 removes the device for a view format that list lacks. Upgrade
+       * when an application draws with a logic op to an imported image.
+       */
+      castable = dzn_physical_device_supports_relaxed_format_casting(pdev);
+      break;
    }
 
-   /* These are not of the attachment format's family, so D3D12 only takes
-    * them from the image's list of castable formats.
-    *
-    * shortcut: an imported resource has the list of its creator, and D3D12
-    * removes the device for a view format that list lacks. Upgrade when an
-    * application draws with a logic op to an imported image.
-    */
-   if (dzn_physical_device_supports_relaxed_format_casting(pdev)) {
-      switch (dxgi_fmt) {
-      case DXGI_FORMAT_B8G8R8A8_UNORM: rtv_fmt = DXGI_FORMAT_R8G8B8A8_UINT; break;
-      case DXGI_FORMAT_B5G6R5_UNORM:
-      case DXGI_FORMAT_B5G5R5A1_UNORM:
-      case DXGI_FORMAT_B4G4R4A4_UNORM:
-      case DXGI_FORMAT_A4B4G4R4_UNORM: rtv_fmt = DXGI_FORMAT_R16_UINT; break;
-      case DXGI_FORMAT_A8_UNORM: rtv_fmt = DXGI_FORMAT_R8_UINT; break;
-      default: break;
-      }
+   switch (dxgi_fmt) {
+   case DXGI_FORMAT_B8G8R8A8_UNORM: rtv_fmt = DXGI_FORMAT_R8G8B8A8_UINT; break;
+   case DXGI_FORMAT_B5G6R5_UNORM:
+   case DXGI_FORMAT_B5G5R5A1_UNORM:
+   case DXGI_FORMAT_B4G4R4A4_UNORM:
+   case DXGI_FORMAT_A4B4G4R4_UNORM: rtv_fmt = DXGI_FORMAT_R16_UINT; break;
+   case DXGI_FORMAT_A8_UNORM: rtv_fmt = DXGI_FORMAT_R8_UINT; break;
+   default: break;
    }
 
-   if (rtv_fmt != DXGI_FORMAT_UNKNOWN && samples > 1 &&
-       !dzn_dxgi_format_supports_msaa(pdev, rtv_fmt, samples))
+   if (rtv_fmt == DXGI_FORMAT_UNKNOWN)
+      return DXGI_FORMAT_UNKNOWN;
+
+   *needs_copy = !castable ||
+      (instance->debug_flags & DZN_DEBUG_LOGIC_OP_COPY);
+
+   /* Texels of a multisampled image cannot be copied through a buffer. */
+   if (samples > 1 &&
+       (*needs_copy || !dzn_dxgi_format_supports_msaa(pdev, rtv_fmt, samples)))
       return DXGI_FORMAT_UNKNOWN;
 
    return rtv_fmt;
