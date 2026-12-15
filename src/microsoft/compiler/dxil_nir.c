@@ -2298,7 +2298,8 @@ set_input_bits(struct dxil_module *mod, nir_intrinsic_instr *intr, BITSET_WORD *
    }
    
    bool any_bits_set = false;
-   nir_src *row_src = intr->intrinsic == nir_intrinsic_load_per_vertex_input ? &intr->src[1] : &intr->src[0];
+   nir_src *row_src = intr->intrinsic == nir_intrinsic_load_per_vertex_input ||
+                      intr->intrinsic == nir_intrinsic_load_input_vertex ? &intr->src[1] : &intr->src[0];
    bool is_patch_constant = mod->shader_kind == DXIL_DOMAIN_SHADER && intr->intrinsic == nir_intrinsic_load_input;
    const struct dxil_signature_record *sig_rec = is_patch_constant ?
       &mod->patch_consts[mod->patch_mappings[nir_intrinsic_base(intr)]] :
@@ -2455,6 +2456,7 @@ dxil_nir_analyze_io_dependencies(struct dxil_module *mod, nir_shader *s)
                tables = mod->viewid_dependency_table;
                FALLTHROUGH;
             case nir_intrinsic_load_input:
+            case nir_intrinsic_load_input_vertex:
             case nir_intrinsic_load_per_vertex_input:
             case nir_intrinsic_load_interpolated_input:
                break;
