@@ -28,6 +28,10 @@
 
 #include <util/u_dl.h>
 
+#ifdef __linux__
+#include "wsl_got.h"
+#endif
+
 static const DXGI_FORMAT formats[PIPE_FORMAT_COUNT] = {
 #define MAP_FORMAT_NORM(FMT) \
    [PIPE_FORMAT_ ## FMT ## _UNORM] = DXGI_FORMAT_ ## FMT ## _UNORM, \
@@ -390,6 +394,9 @@ d3d12_create_device(struct util_dl_library *d3d12_mod, IUnknown *adapter, ID3D12
          return NULL;
       }
    }
+#ifdef __linux__
+   wsl_pin_vendor_drivers();
+#endif
    return dev;
 }
 
