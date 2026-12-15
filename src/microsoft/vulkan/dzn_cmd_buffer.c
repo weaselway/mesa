@@ -420,6 +420,7 @@ dzn_cmd_buffer_destroy(struct vk_command_buffer *cbuf)
    dzn_descriptor_heap_pool_finish(&cmdbuf->sampler_pool);
    dzn_descriptor_heap_pool_finish(&cmdbuf->rtvs.pool);
    dzn_descriptor_heap_pool_finish(&cmdbuf->dsvs.pool);
+   util_dynarray_fini(&cmdbuf->logic_op_tmps);
    util_dynarray_fini(&cmdbuf->events.signal);
    util_dynarray_fini(&cmdbuf->queries.reset);
    util_dynarray_fini(&cmdbuf->queries.signal);
@@ -480,6 +481,8 @@ dzn_cmd_buffer_reset(struct vk_command_buffer *cbuf, VkCommandBufferResetFlags f
       }
    }
    cmdbuf->cur_upload_buf = NULL;
+   /* The textures and buffers were in the list of internal buffers. */
+   util_dynarray_clear(&cmdbuf->logic_op_tmps);
 
    util_dynarray_clear(&cmdbuf->events.signal);
    util_dynarray_clear(&cmdbuf->queries.reset);
@@ -629,6 +632,7 @@ dzn_cmd_buffer_create(const VkCommandBufferAllocateInfo *info,
    cmdbuf->state.multiview.view_mask = 1;
    for (uint32_t bucket = 0; bucket < DZN_INTERNAL_BUF_BUCKET_COUNT; ++bucket)
       list_inithead(&cmdbuf->internal_bufs[bucket]);
+   cmdbuf->logic_op_tmps = UTIL_DYNARRAY_INIT;
    cmdbuf->events.signal = UTIL_DYNARRAY_INIT;
    cmdbuf->queries.reset = UTIL_DYNARRAY_INIT;
    cmdbuf->queries.signal = UTIL_DYNARRAY_INIT;
@@ -1899,12 +1903,259 @@ dzn_cmd_buffer_alloc_internal_buf(struct dzn_cmd_buffer *cmdbuf,
    return VK_SUCCESS;
 }
 
+static void
+dzn_cmd_buffer_logic_op_tmp_barrier(struct dzn_cmd_buffer *cmdbuf,
+                                    const struct dzn_logic_op_tmp *tmp,
+                                    D3D12_RESOURCE_STATES before,
+                                    D3D12_RESOURCE_STATES after)
+{
+   if (!cmdbuf->enhanced_barriers) {
+      D3D12_RESOURCE_DESC desc = dzn_ID3D12Resource_GetDesc(tmp->tex);
+      dzn_cmd_buffer_queue_transition_barriers(cmdbuf, tmp->tex, 0,
+                                               desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D ?
+                                               1 : desc.DepthOrArraySize,
+                                               before, after,
+                                               DZN_QUEUE_TRANSITION_FLUSH);
+      return;
+   }
+
+   D3D12_TEXTURE_BARRIER texture = {
+      .SyncBefore = D3D12_BARRIER_SYNC_COPY,
+      .SyncAfter = D3D12_BARRIER_SYNC_COPY,
+      .AccessBefore = D3D12_BARRIER_ACCESS_COPY_SOURCE,
+      .AccessAfter = D3D12_BARRIER_ACCESS_COPY_SOURCE,
+      .LayoutBefore = D3D12_BARRIER_LAYOUT_COPY_SOURCE,
+      .LayoutAfter = D3D12_BARRIER_LAYOUT_COPY_SOURCE,
+      .Subresources.IndexOrFirstMipLevel = 0xffffffff,
+      .pResource = tmp->tex,
+   };
+
+   if (before == D3D12_RESOURCE_STATE_RENDER_TARGET) {
+      texture.SyncBefore = D3D12_BARRIER_SYNC_RENDER_TARGET;
+      texture.AccessBefore = D3D12_BARRIER_ACCESS_RENDER_TARGET;
+      texture.LayoutBefore = D3D12_BARRIER_LAYOUT_RENDER_TARGET;
+   } else if (before == D3D12_RESOURCE_STATE_COPY_DEST) {
+      texture.AccessBefore = D3D12_BARRIER_ACCESS_COPY_DEST;
+      texture.LayoutBefore = D3D12_BARRIER_LAYOUT_COPY_DEST;
+   }
+
+   if (after == D3D12_RESOURCE_STATE_RENDER_TARGET) {
+      texture.SyncAfter = D3D12_BARRIER_SYNC_RENDER_TARGET;
+      texture.AccessAfter = D3D12_BARRIER_ACCESS_RENDER_TARGET;
+      texture.LayoutAfter = D3D12_BARRIER_LAYOUT_RENDER_TARGET;
+   } else if (after == D3D12_RESOURCE_STATE_COPY_DEST) {
+      texture.AccessAfter = D3D12_BARRIER_ACCESS_COPY_DEST;
+      texture.LayoutAfter = D3D12_BARRIER_LAYOUT_COPY_DEST;
+   }
+
+   D3D12_BARRIER_GROUP group = {
+      .Type = D3D12_BARRIER_TYPE_TEXTURE,
+      .NumBarriers = 1,
+      .pTextureBarriers = &texture,
+   };
+   ID3D12GraphicsCommandList8_Barrier(cmdbuf->cmdlist8, 1, &group);
+}
+
+/* Returns the copy a logic op draws to instead of this color attachment, a
+ * texture with one mip level that has the size of the level the view names.
+ * The command buffer keeps it until it is reset. Returns NULL on failure.
+ */
+static const struct dzn_logic_op_tmp *
+dzn_cmd_buffer_get_logic_op_tmp(struct dzn_cmd_buffer *cmdbuf,
+                                const struct dzn_image_view *iview,
+                                DXGI_FORMAT format)
+{
+   struct dzn_device *device = container_of(cmdbuf->vk.base.device, struct dzn_device, vk);
+   const struct dzn_image *image = container_of(iview->vk.image, struct dzn_image, vk);
+   uint32_t level = iview->vk.base_mip_level;
+
+   util_dynarray_foreach(&cmdbuf->logic_op_tmps, struct dzn_logic_op_tmp, tmp) {
+      if (tmp->iview == iview && tmp->format == format)
+         return tmp;
+   }
+
+   D3D12_RESOURCE_DESC desc = image->desc;
+   desc.Alignment = 0;
+   desc.Width = u_minify(image->vk.extent.width, level);
+   desc.Height = u_minify(image->vk.extent.height, level);
+   if (desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D)
+      desc.DepthOrArraySize = u_minify(image->vk.extent.depth, level);
+   desc.MipLevels = 1;
+   desc.Format = format;
+   desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+   desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+
+   struct dzn_logic_op_tmp new = { .iview = iview, .format = format };
+   uint64_t size;
+   ID3D12Device1_GetCopyableFootprints(device->dev, &desc, 0, 1, 0,
+                                       &new.footprint, NULL, NULL, &size);
+
+   struct dzn_internal_resource *entry =
+      vk_alloc(&cmdbuf->vk.pool->alloc, sizeof(*entry), 8,
+               VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
+   D3D12_HEAP_PROPERTIES hprops =
+      dzn_ID3D12Device4_GetCustomHeapProperties(device->dev, 0, D3D12_HEAP_TYPE_DEFAULT);
+   if (!entry ||
+       FAILED(ID3D12Device1_CreateCommittedResource(device->dev, &hprops,
+                                                    D3D12_HEAP_FLAG_NONE, &desc,
+                                                    D3D12_RESOURCE_STATE_RENDER_TARGET,
+                                                    NULL, &IID_ID3D12Resource,
+                                                    (void **)&new.tex))) {
+      vk_free(&cmdbuf->vk.pool->alloc, entry);
+      vk_command_buffer_set_error(&cmdbuf->vk, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+      return NULL;
+   }
+
+   entry->res = new.tex;
+   entry->size = 0;
+   list_addtail(&entry->link, &cmdbuf->internal_bufs[DZN_INTERNAL_BUF_DEFAULT]);
+
+   if (dzn_cmd_buffer_alloc_internal_buf(cmdbuf, size, DZN_INTERNAL_BUF_DEFAULT,
+                                         D3D12_RESOURCE_STATE_COPY_DEST, 0,
+                                         &new.buf, NULL) != VK_SUCCESS)
+      return NULL;
+
+   /* All texture variants of the view description start with the mip level. */
+   D3D12_RENDER_TARGET_VIEW_DESC rtv_desc = iview->rtv_desc;
+   rtv_desc.Format = format;
+   rtv_desc.Texture2D.MipSlice = 0;
+
+   struct dzn_descriptor_heap *heap;
+   uint32_t slot;
+   dzn_descriptor_heap_pool_alloc_slots(&cmdbuf->rtvs.pool, device, 1, &heap, &slot);
+   new.rtv = dzn_descriptor_heap_get_cpu_handle(heap, slot);
+   ID3D12Device1_CreateRenderTargetView(device->dev, new.tex, &rtv_desc, new.rtv);
+
+   util_dynarray_append(&cmdbuf->logic_op_tmps, new);
+   return util_dynarray_top_ptr(&cmdbuf->logic_op_tmps, struct dzn_logic_op_tmp);
+}
+
+/* D3D12 only applies a logic op to integer render target views. Where it
+ * cannot view a color attachment with an integer format, the draw goes to
+ * a texture of that format instead. This copies the texels the view names
+ * from the attachment to that texture, or back. Textures of different format
+ * families can only be copied through a buffer.
+ */
+static const struct dzn_logic_op_tmp *
+dzn_cmd_buffer_copy_logic_op_tmp(struct dzn_cmd_buffer *cmdbuf, uint32_t rt,
+                                 DXGI_FORMAT format, bool to_tmp)
+{
+   struct dzn_physical_device *pdev =
+      container_of(cmdbuf->vk.base.device->physical, struct dzn_physical_device, vk);
+   const struct dzn_rendering_attachment *att =
+      &cmdbuf->state.render.attachments.colors[rt];
+   const struct dzn_image *image = container_of(att->iview->vk.image, struct dzn_image, vk);
+   const struct dzn_logic_op_tmp *tmp =
+      dzn_cmd_buffer_get_logic_op_tmp(cmdbuf, att->iview, format);
+   if (!tmp)
+      return NULL;
+
+   bool is_3d = image->vk.image_type == VK_IMAGE_TYPE_3D;
+   const VkImageSubresourceRange range = {
+      .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+      .baseMipLevel = att->iview->vk.base_mip_level,
+      .levelCount = 1,
+      .baseArrayLayer = is_3d ? 0 : att->iview->vk.base_array_layer,
+      .layerCount = is_3d ? 1 : att->iview->vk.layer_count,
+   };
+   const VkImageSubresourceLayers subres = {
+      .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+      .mipLevel = range.baseMipLevel,
+      .baseArrayLayer = range.baseArrayLayer,
+      .layerCount = range.layerCount,
+   };
+   D3D12_RESOURCE_STATES tmp_state =
+      to_tmp ? D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_COPY_SOURCE;
+   D3D12_BARRIER_LAYOUT img_layout =
+      to_tmp ? D3D12_BARRIER_LAYOUT_COPY_SOURCE : D3D12_BARRIER_LAYOUT_COPY_DEST;
+   VkImageLayout img_vk_layout =
+      to_tmp ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+   D3D12_BARRIER_LAYOUT restore_layout = D3D12_BARRIER_LAYOUT_COMMON;
+
+   dzn_cmd_buffer_logic_op_tmp_barrier(cmdbuf, tmp, D3D12_RESOURCE_STATE_RENDER_TARGET, tmp_state);
+   if (cmdbuf->enhanced_barriers) {
+      restore_layout = dzn_cmd_buffer_require_layout(cmdbuf, image, att->layout,
+                                                     img_layout, &range);
+   } else {
+      dzn_cmd_buffer_queue_image_range_layout_transition(cmdbuf, image, &range,
+                                                         att->layout, img_vk_layout,
+                                                         DZN_QUEUE_TRANSITION_FLUSH);
+   }
+
+   /* The buffer is in the copy destination state between two copies. */
+   D3D12_TEXTURE_COPY_LOCATION tmp_buf_loc = {
+      .pResource = tmp->buf,
+      .Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+      .PlacedFootprint = tmp->footprint,
+   };
+   D3D12_TEXTURE_COPY_LOCATION img_buf_loc = tmp_buf_loc;
+   img_buf_loc.PlacedFootprint.Footprint.Format =
+      dzn_image_get_placed_footprint_format(pdev, image->vk.format,
+                                            VK_IMAGE_ASPECT_COLOR_BIT);
+
+   for (uint32_t l = 0; l < range.layerCount; l++) {
+      D3D12_TEXTURE_COPY_LOCATION img_loc =
+         dzn_image_get_copy_loc(image, &subres, VK_IMAGE_ASPECT_COLOR_BIT, l);
+      D3D12_TEXTURE_COPY_LOCATION tmp_loc = {
+         .pResource = tmp->tex,
+         .Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+         .SubresourceIndex = range.baseArrayLayer + l,
+      };
+
+      ID3D12GraphicsCommandList1_CopyTextureRegion(cmdbuf->cmdlist,
+                                                   to_tmp ? &img_buf_loc : &tmp_buf_loc,
+                                                   0, 0, 0,
+                                                   to_tmp ? &img_loc : &tmp_loc, NULL);
+      if (cmdbuf->enhanced_barriers) {
+         dzn_cmd_buffer_buffer_barrier(cmdbuf, tmp->buf,
+                                       D3D12_BARRIER_SYNC_COPY, D3D12_BARRIER_SYNC_COPY,
+                                       D3D12_BARRIER_ACCESS_COPY_DEST, D3D12_BARRIER_ACCESS_COPY_SOURCE);
+      } else {
+         dzn_cmd_buffer_queue_transition_barriers(cmdbuf, tmp->buf, 0, 1,
+                                                  D3D12_RESOURCE_STATE_COPY_DEST,
+                                                  D3D12_RESOURCE_STATE_COPY_SOURCE,
+                                                  DZN_QUEUE_TRANSITION_FLUSH);
+      }
+
+      ID3D12GraphicsCommandList1_CopyTextureRegion(cmdbuf->cmdlist,
+                                                   to_tmp ? &tmp_loc : &img_loc,
+                                                   0, 0, 0,
+                                                   to_tmp ? &tmp_buf_loc : &img_buf_loc, NULL);
+      if (cmdbuf->enhanced_barriers) {
+         dzn_cmd_buffer_buffer_barrier(cmdbuf, tmp->buf,
+                                       D3D12_BARRIER_SYNC_COPY, D3D12_BARRIER_SYNC_COPY,
+                                       D3D12_BARRIER_ACCESS_COPY_SOURCE, D3D12_BARRIER_ACCESS_COPY_DEST);
+      } else {
+         dzn_cmd_buffer_queue_transition_barriers(cmdbuf, tmp->buf, 0, 1,
+                                                  D3D12_RESOURCE_STATE_COPY_SOURCE,
+                                                  D3D12_RESOURCE_STATE_COPY_DEST,
+                                                  DZN_QUEUE_TRANSITION_FLUSH);
+      }
+   }
+
+   dzn_cmd_buffer_logic_op_tmp_barrier(cmdbuf, tmp, tmp_state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+   if (cmdbuf->enhanced_barriers) {
+      dzn_cmd_buffer_restore_layout(cmdbuf, image, D3D12_BARRIER_SYNC_COPY,
+                                    to_tmp ? D3D12_BARRIER_ACCESS_COPY_SOURCE :
+                                             D3D12_BARRIER_ACCESS_COPY_DEST,
+                                    img_layout, restore_layout, &range);
+   } else {
+      dzn_cmd_buffer_queue_image_range_layout_transition(cmdbuf, image, &range,
+                                                         img_vk_layout, att->layout,
+                                                         DZN_QUEUE_TRANSITION_FLUSH);
+   }
+
+   return tmp;
+}
+
 /* rtv_formats, if not NULL, names the view formats to bind instead of the
  * attachments' own (DXGI_FORMAT_UNKNOWN keeps the attachment's format).
+ * The attachments in copy_mask are replaced by a copy with that format.
  */
 static void
 dzn_cmd_buffer_set_render_targets(struct dzn_cmd_buffer *cmdbuf,
-                                  const DXGI_FORMAT *rtv_formats)
+                                  const DXGI_FORMAT *rtv_formats,
+                                  uint8_t copy_mask)
 {
    D3D12_CPU_DESCRIPTOR_HANDLE rt_handles[MAX_RTS] = { 0 };
    D3D12_CPU_DESCRIPTOR_HANDLE zs_handle = { 0 };
@@ -1914,11 +2165,30 @@ dzn_cmd_buffer_set_render_targets(struct dzn_cmd_buffer *cmdbuf,
           !cmdbuf->state.render.attachments.colors[color_count - 1].iview)
       color_count--;
 
+   /* The copies of the previous draws hold the current content. */
+   u_foreach_bit(i, cmdbuf->state.render.logic_op_copy_mask) {
+      dzn_cmd_buffer_copy_logic_op_tmp(cmdbuf, i,
+                                       cmdbuf->state.render.rtv_formats[i], false);
+   }
+   cmdbuf->state.render.logic_op_copy_mask = 0;
+
    for (uint32_t i = 0; i < color_count; i++) {
       struct dzn_image_view *iview = cmdbuf->state.render.attachments.colors[i].iview;
 
       if (!iview) {
          rt_handles[i] = dzn_cmd_buffer_get_null_rtv(cmdbuf);
+         continue;
+      }
+
+      if (copy_mask & BITFIELD_BIT(i)) {
+         const struct dzn_logic_op_tmp *tmp =
+            dzn_cmd_buffer_copy_logic_op_tmp(cmdbuf, i, rtv_formats[i], true);
+         if (tmp) {
+            rt_handles[i] = tmp->rtv;
+            cmdbuf->state.render.logic_op_copy_mask |= BITFIELD_BIT(i);
+         } else {
+            rt_handles[i] = dzn_cmd_buffer_get_null_rtv(cmdbuf);
+         }
          continue;
       }
 
@@ -4410,7 +4680,8 @@ dzn_cmd_buffer_prepare_draw(struct dzn_cmd_buffer *cmdbuf, bool indexed)
       cmdbuf->state.bindpoint[VK_PIPELINE_BIND_POINT_GRAPHICS].pipeline;
    if (memcmp(gfx->blend.logic_op_rtv_formats, cmdbuf->state.render.rtv_formats,
               sizeof(cmdbuf->state.render.rtv_formats)) != 0)
-      dzn_cmd_buffer_set_render_targets(cmdbuf, gfx->blend.logic_op_rtv_formats);
+      dzn_cmd_buffer_set_render_targets(cmdbuf, gfx->blend.logic_op_rtv_formats,
+                                        gfx->blend.logic_op_copy_mask);
 
    VkResult result =
       dzn_cmd_buffer_update_heaps(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS);
@@ -5308,6 +5579,10 @@ dzn_CmdClearAttachments(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(dzn_cmd_buffer, cmdbuf, commandBuffer);
    bool restore_render_targets = false;
 
+   /* The clears go to the attachments, not to the copies logic ops draw to. */
+   if (cmdbuf->state.render.logic_op_copy_mask)
+      dzn_cmd_buffer_set_render_targets(cmdbuf, NULL, 0);
+
    for (unsigned i = 0; i < attachmentCount; i++) {
       VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
       struct dzn_image_view *view = NULL;
@@ -5362,7 +5637,7 @@ dzn_CmdClearAttachments(VkCommandBuffer commandBuffer,
    }
 
    if (restore_render_targets)
-      dzn_cmd_buffer_set_render_targets(cmdbuf, NULL);
+      dzn_cmd_buffer_set_render_targets(cmdbuf, NULL, 0);
 }
 
 static D3D12_RESOLVE_MODE
@@ -5780,7 +6055,7 @@ dzn_CmdBeginRendering(VkCommandBuffer commandBuffer,
       }
    }
 
-   dzn_cmd_buffer_set_render_targets(cmdbuf, NULL);
+   dzn_cmd_buffer_set_render_targets(cmdbuf, NULL, 0);
 
    cmdbuf->state.multiview.num_views = MAX2(util_bitcount(pRenderingInfo->viewMask), 1);
    cmdbuf->state.multiview.view_mask = MAX2(pRenderingInfo->viewMask, 1);
@@ -5790,6 +6065,10 @@ VKAPI_ATTR void VKAPI_CALL
 dzn_CmdEndRendering(VkCommandBuffer commandBuffer)
 {
    VK_FROM_HANDLE(dzn_cmd_buffer, cmdbuf, commandBuffer);
+
+   /* Copy back what logic ops drew to copies of the attachments. */
+   if (cmdbuf->state.render.logic_op_copy_mask)
+      dzn_cmd_buffer_set_render_targets(cmdbuf, NULL, 0);
 
    if (!(cmdbuf->state.render.flags & VK_RENDERING_SUSPENDING_BIT)) {
       for (uint32_t i = 0; i < cmdbuf->state.render.attachments.color_count; i++) {

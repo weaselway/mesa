@@ -243,6 +243,7 @@ static const struct debug_control dzn_debug_options[] = {
    { "nobindless", DZN_DEBUG_NO_BINDLESS },
    { "experimental", DZN_DEBUG_EXPERIMENTAL },
    { "multiview", DZN_DEBUG_MULTIVIEW },
+   { "logicopcopy", DZN_DEBUG_LOGIC_OP_COPY },
    { NULL, 0 }
 };
 
