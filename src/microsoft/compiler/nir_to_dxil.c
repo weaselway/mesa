@@ -3754,6 +3754,8 @@ emit_store_output_via_intrinsic(struct ntd_context *ctx, nir_intrinsic_instr *in
 static bool
 emit_load_input_via_intrinsic(struct ntd_context *ctx, nir_intrinsic_instr *intr)
 {
+   bool attr_at_vertex = intr->intrinsic == nir_intrinsic_load_input_vertex;
+
    bool is_patch_constant = (ctx->mod.shader_kind == DXIL_DOMAIN_SHADER &&
                              intr->intrinsic == nir_intrinsic_load_input) ||
                             (ctx->mod.shader_kind == DXIL_HULL_SHADER &&
@@ -3766,16 +3768,6 @@ emit_load_input_via_intrinsic(struct ntd_context *ctx, nir_intrinsic_instr *intr
       ctx->mod.input_mappings;
    uint8_t io_index = io_mappings[nir_intrinsic_base(intr)];
 
-   bool attr_at_vertex = false;
-   if (ctx->mod.shader_kind == DXIL_PIXEL_SHADER &&
-       ctx->opts->interpolate_at_vertex &&
-       ctx->opts->provoking_vertex != 0 &&
-       intr->intrinsic == nir_intrinsic_load_input &&
-       (intr->def.bit_size == 16 || intr->def.bit_size == 32)) {
-      const struct dxil_psv_signature_element *psv_in = &ctx->mod.psv_inputs[io_index];
-      attr_at_vertex = psv_in->semantic_kind == DXIL_SEM_ARBITRARY &&
-                       psv_in->interpolation_mode == DXIL_INTERP_CONSTANT;
-   }
 
    unsigned opcode_val;
    const char *func_name;
@@ -3806,13 +3798,13 @@ emit_load_input_via_intrinsic(struct ntd_context *ctx, nir_intrinsic_instr *intr
    bool is_per_vertex =
       intr->intrinsic == nir_intrinsic_load_per_vertex_input ||
       intr->intrinsic == nir_intrinsic_load_per_vertex_output;
-   int row_index = is_per_vertex ? 1 : 0;
+   int row_index = is_per_vertex || attr_at_vertex ? 1 : 0;
    const struct dxil_value *vertex_id = NULL;
    if (!is_patch_constant) {
       if (is_per_vertex) {
          vertex_id = get_src(ctx, &intr->src[0], 0, nir_type_int);
       } else if (attr_at_vertex) {
-         vertex_id = dxil_module_get_int8_const(&ctx->mod, ctx->opts->provoking_vertex);
+         vertex_id = dxil_module_get_int8_const(&ctx->mod, nir_src_as_uint(intr->src[0]));
       } else {
          const struct dxil_type *int32_type = dxil_module_get_int_type(&ctx->mod, 32);
          if (!int32_type)
@@ -4967,6 +4959,7 @@ emit_intrinsic(struct ntd_context *ctx, nir_intrinsic_instr *intr)
    case nir_intrinsic_get_ssbo_size:
       return emit_get_ssbo_size(ctx, intr);
    case nir_intrinsic_load_input:
+   case nir_intrinsic_load_input_vertex:
    case nir_intrinsic_load_per_vertex_input:
    case nir_intrinsic_load_output:
    case nir_intrinsic_load_per_vertex_output:
@@ -6740,6 +6733,87 @@ emit_dxil_container(struct ntd_context *ctx, struct blob *blob)
    return ret;
 }
 
+struct provoking_vertex_state {
+   const struct nir_to_dxil_options *opts;
+   nir_variable *primitive_id;
+};
+
+static nir_def *
+load_input_at_vertex(nir_builder *b, nir_intrinsic_instr *intr, unsigned vertex)
+{
+   return nir_load_input_vertex(b, intr->def.num_components, intr->def.bit_size,
+                                nir_imm_int(b, vertex), intr->src[0].ssa,
+                                .base = nir_intrinsic_base(intr),
+                                .component = nir_intrinsic_component(intr),
+                                .dest_type = nir_intrinsic_dest_type(intr),
+                                .io_semantics = nir_intrinsic_io_semantics(intr));
+}
+
+static nir_def *
+load_primitive_id_input(nir_builder *b, struct provoking_vertex_state *state)
+{
+   nir_shader *s = b->shader;
+   if (!state->primitive_id) {
+      state->primitive_id =
+         nir_find_variable_with_location(s, nir_var_shader_in, VARYING_SLOT_PRIMITIVE_ID);
+   }
+   if (!state->primitive_id) {
+      /* Append it after all inputs, like allocate_sysvalues() does. */
+      unsigned driver_location = 0;
+      nir_foreach_variable_with_modes(var, s, nir_var_shader_in | nir_var_system_value) {
+         driver_location = MAX2(driver_location, var->data.driver_location +
+                                glsl_count_attribute_slots(var->type, false));
+      }
+
+      nir_variable *var =
+         nir_variable_create(s, nir_var_shader_in, glsl_uint_type(), "gl_PrimitiveID");
+      var->data.location = VARYING_SLOT_PRIMITIVE_ID;
+      var->data.interpolation = INTERP_MODE_FLAT;
+      var->data.driver_location = driver_location;
+      state->primitive_id = var;
+   }
+
+   return nir_load_input(b, 1, 32, nir_imm_int(b, 0),
+                         .base = state->primitive_id->data.driver_location,
+                         .component = 0,
+                         .dest_type = nir_type_uint32,
+                         .io_semantics = (nir_io_semantics){
+                            .location = VARYING_SLOT_PRIMITIVE_ID,
+                            .num_slots = 1,
+                         });
+}
+
+/* D3D reads flat inputs from the first vertex of a primitive. Read them from
+ * the provoking vertex instead.
+ */
+static bool
+lower_flat_input_to_provoking_vertex(nir_builder *b, nir_intrinsic_instr *intr, void *data)
+{
+   struct provoking_vertex_state *state = data;
+   if (intr->intrinsic != nir_intrinsic_load_input)
+      return false;
+
+   /* System values such as the layer have no per-vertex value. */
+   nir_io_semantics sem = nir_intrinsic_io_semantics(intr);
+   if (sem.location > VARYING_SLOT_TEX7 && sem.location < VARYING_SLOT_VAR0)
+      return false;
+
+   nir_variable *var = nir_find_variable_with_driver_location(b->shader, nir_var_shader_in,
+                                                              nir_intrinsic_base(intr));
+   if (!var || var->data.interpolation != INTERP_MODE_FLAT)
+      return false;
+
+   b->cursor = nir_before_instr(&intr->instr);
+   unsigned vertex = state->opts->provoking_vertex;
+   nir_def *load = load_input_at_vertex(b, intr, vertex);
+   if (state->opts->provoking_vertex_alternate) {
+      nir_def *odd = nir_test_mask(b, load_primitive_id_input(b, state), 1);
+      load = nir_bcsel(b, odd, load_input_at_vertex(b, intr, vertex - 1), load);
+   }
+   nir_def_replace(&intr->def, load);
+   return true;
+}
+
 static bool
 nir_to_dxil_impl(struct ntd_context *ctx, struct blob *blob)
 {
@@ -6767,6 +6841,12 @@ nir_to_dxil_impl(struct ntd_context *ctx, struct blob *blob)
    NIR_PASS(_, s, dxil_nir_ensure_position_writes);
    NIR_PASS(_, s, dxil_nir_lower_system_values);
    NIR_PASS(_, s, nir_lower_io_to_scalar, nir_var_shader_in | nir_var_system_value | nir_var_shader_out, NULL, NULL);
+   if (s->info.stage == MESA_SHADER_FRAGMENT &&
+       opts->interpolate_at_vertex && opts->provoking_vertex != 0) {
+      struct provoking_vertex_state pv_state = { .opts = opts };
+      NIR_PASS(_, s, nir_shader_intrinsics_pass, lower_flat_input_to_provoking_vertex,
+               nir_metadata_control_flow, &pv_state);
+   }
 
    /* Bound-mode SSBO variable pointer lowering must run inside nir_to_dxil_impl()
     * around optimize_nir(), nir_opt_load_store_vectorize, and
