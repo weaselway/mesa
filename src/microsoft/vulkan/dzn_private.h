@@ -1229,7 +1229,7 @@ dzn_image_get_dxgi_format(const struct dzn_physical_device *pdev,
 
 DXGI_FORMAT
 dzn_image_get_logic_op_rtv_format(const struct dzn_physical_device *pdev,
-                                  VkFormat format);
+                                  VkFormat format, uint32_t samples);
 
 VkFormat
 dzn_image_get_plane_format(VkFormat fmt, VkImageAspectFlags aspect);
