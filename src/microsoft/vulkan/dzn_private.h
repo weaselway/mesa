@@ -634,6 +634,18 @@ struct dzn_internal_resource {
    uint64_t size;
 };
 
+/* The copy of a color attachment a logic op draws to when D3D12 cannot view
+ * the attachment with an integer format: a texture of that format, and the
+ * buffer the texels are copied through.
+ */
+struct dzn_logic_op_tmp {
+   const struct dzn_image_view *iview;
+   DXGI_FORMAT format;
+   ID3D12Resource *tex, *buf;
+   D3D12_CPU_DESCRIPTOR_HANDLE rtv;
+   D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint;
+};
+
 enum dzn_event_state {
    DZN_EVENT_STATE_RESET = 0,
    DZN_EVENT_STATE_SET = 1,
@@ -736,6 +748,9 @@ struct dzn_cmd_buffer_state {
       /* View formats bound instead of the attachments' own, see
        * dzn_graphics_pipeline::blend. */
       DXGI_FORMAT rtv_formats[MAX_RTS];
+      /* The attachments whose copy is bound and holds the current
+       * content, see dzn_graphics_pipeline::blend. */
+      uint8_t logic_op_copy_mask;
    } render;
    struct {
       BITSET_DECLARE(dirty, MAX_VBS);
@@ -840,6 +855,7 @@ struct dzn_cmd_buffer {
 
    struct list_head internal_bufs[DZN_INTERNAL_BUF_BUCKET_COUNT];
    struct dzn_internal_resource *cur_upload_buf;
+   struct util_dynarray logic_op_tmps;
    uint64_t cur_upload_buf_offset;
 
    ID3D12CommandAllocator *cmdalloc;
@@ -1164,6 +1180,9 @@ struct dzn_graphics_pipeline {
        * converts its output for (or PIPE_FORMAT_NONE). */
       DXGI_FORMAT logic_op_rtv_formats[MAX_RTS];
       enum pipe_format logic_op_formats[MAX_RTS];
+      /* The attachments D3D12 cannot view with that format. A draw goes
+       * to a copy of them, see dzn_cmd_buffer_copy_logic_op_tmp(). */
+      uint8_t logic_op_copy_mask;
    } blend;
 
    bool rast_disabled_from_missing_position;
@@ -1261,7 +1280,8 @@ dzn_image_get_dxgi_format(const struct dzn_physical_device *pdev,
 
 DXGI_FORMAT
 dzn_image_get_logic_op_rtv_format(const struct dzn_physical_device *pdev,
-                                  VkFormat format, uint32_t samples);
+                                  VkFormat format, uint32_t samples,
+                                  bool *needs_copy);
 
 VkFormat
 dzn_image_get_plane_format(VkFormat fmt, VkImageAspectFlags aspect);
@@ -1444,6 +1464,7 @@ enum dzn_debug_flags {
    DZN_DEBUG_NO_BINDLESS = 1 << 11,
    DZN_DEBUG_EXPERIMENTAL = 1 << 12,
    DZN_DEBUG_MULTIVIEW = 1 << 13,
+   DZN_DEBUG_LOGIC_OP_COPY = 1 << 14,
 };
 
 struct dzn_instance {
