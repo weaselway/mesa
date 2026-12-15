@@ -151,19 +151,23 @@ dzn_image_create(struct dzn_device *device,
    }
 
    /* A logic op draws to a normalized attachment through an integer view.
-    * An image with a list of castable formats has to name that format.
+    * The list of castable formats has to name that format if the image has
+    * a list, or if the format is not of the image format's family.
     */
-   if (image->castable_format_count > 0 &&
-       (usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)) {
+   if (usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) {
       DXGI_FORMAT dxgi_fmt =
-         dzn_image_get_logic_op_rtv_format(pdev, image->vk.format);
-      bool listed = dxgi_fmt == DXGI_FORMAT_UNKNOWN;
+         dzn_image_get_logic_op_rtv_format(pdev, image->vk.format,
+                                           pCreateInfo->samples);
+      DXGI_FORMAT image_fmt =
+         dzn_image_get_dxgi_format(pdev, image->vk.format, usage, 0);
+      bool listed = dxgi_fmt == DXGI_FORMAT_UNKNOWN ||
+         (image->castable_format_count == 0 &&
+          dzn_get_typeless_dxgi_format(dxgi_fmt) ==
+          dzn_get_typeless_dxgi_format(image_fmt));
       for (uint32_t i = 0; i < image->castable_format_count; i++)
          listed |= castable_formats[i] == dxgi_fmt;
 
-      if (!listed &&
-          (pCreateInfo->samples == 1 ||
-           dzn_dxgi_format_supports_msaa(pdev, dxgi_fmt, pCreateInfo->samples)))
+      if (!listed)
          castable_formats[image->castable_format_count++] = dxgi_fmt;
    }
 
@@ -358,39 +362,65 @@ dzn_image_create(struct dzn_device *device,
 
 /* D3D12 applies a logic op only to integer render target views. Returns the
  * view format a color attachment needs for a logic op, or DXGI_FORMAT_UNKNOWN
- * if it cannot take part in one. A normalized format gets the integer format
- * of its family; the fragment shader then has to convert its output.
+ * if it cannot take part in one. A normalized format gets an integer format
+ * of the same size; the fragment shader then has to convert its output, see
+ * dzn_nir_lower_logic_op_outputs().
  */
 DXGI_FORMAT
 dzn_image_get_logic_op_rtv_format(const struct dzn_physical_device *pdev,
-                                  VkFormat format)
+                                  VkFormat format, uint32_t samples)
 {
    DXGI_FORMAT dxgi_fmt =
       dzn_image_get_dxgi_format(pdev, format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
                                 VK_IMAGE_ASPECT_COLOR_BIT);
+   DXGI_FORMAT rtv_fmt = DXGI_FORMAT_UNKNOWN;
 
    if (util_format_is_pure_integer(vk_format_to_pipe_format(format)))
       return dxgi_fmt;
 
-   if (!pdev->options3.CastingFullyTypedFormatSupported)
+   if (pdev->options3.CastingFullyTypedFormatSupported) {
+      switch (dxgi_fmt) {
+      case DXGI_FORMAT_R8_UNORM: rtv_fmt = DXGI_FORMAT_R8_UINT; break;
+      case DXGI_FORMAT_R8_SNORM: rtv_fmt = DXGI_FORMAT_R8_SINT; break;
+      case DXGI_FORMAT_R8G8_UNORM: rtv_fmt = DXGI_FORMAT_R8G8_UINT; break;
+      case DXGI_FORMAT_R8G8_SNORM: rtv_fmt = DXGI_FORMAT_R8G8_SINT; break;
+      case DXGI_FORMAT_R8G8B8A8_UNORM: rtv_fmt = DXGI_FORMAT_R8G8B8A8_UINT; break;
+      case DXGI_FORMAT_R8G8B8A8_SNORM: rtv_fmt = DXGI_FORMAT_R8G8B8A8_SINT; break;
+      case DXGI_FORMAT_R16_UNORM: rtv_fmt = DXGI_FORMAT_R16_UINT; break;
+      case DXGI_FORMAT_R16_SNORM: rtv_fmt = DXGI_FORMAT_R16_SINT; break;
+      case DXGI_FORMAT_R16G16_UNORM: rtv_fmt = DXGI_FORMAT_R16G16_UINT; break;
+      case DXGI_FORMAT_R16G16_SNORM: rtv_fmt = DXGI_FORMAT_R16G16_SINT; break;
+      case DXGI_FORMAT_R16G16B16A16_UNORM: rtv_fmt = DXGI_FORMAT_R16G16B16A16_UINT; break;
+      case DXGI_FORMAT_R16G16B16A16_SNORM: rtv_fmt = DXGI_FORMAT_R16G16B16A16_SINT; break;
+      case DXGI_FORMAT_R10G10B10A2_UNORM: rtv_fmt = DXGI_FORMAT_R10G10B10A2_UINT; break;
+      default: break;
+      }
+   }
+
+   /* These are not of the attachment format's family, so D3D12 only takes
+    * them from the image's list of castable formats.
+    *
+    * shortcut: an imported resource has the list of its creator, and D3D12
+    * removes the device for a view format that list lacks. Upgrade when an
+    * application draws with a logic op to an imported image.
+    */
+   if (dzn_physical_device_supports_relaxed_format_casting(pdev)) {
+      switch (dxgi_fmt) {
+      case DXGI_FORMAT_B8G8R8A8_UNORM: rtv_fmt = DXGI_FORMAT_R8G8B8A8_UINT; break;
+      case DXGI_FORMAT_B5G6R5_UNORM:
+      case DXGI_FORMAT_B5G5R5A1_UNORM:
+      case DXGI_FORMAT_B4G4R4A4_UNORM:
+      case DXGI_FORMAT_A4B4G4R4_UNORM: rtv_fmt = DXGI_FORMAT_R16_UINT; break;
+      case DXGI_FORMAT_A8_UNORM: rtv_fmt = DXGI_FORMAT_R8_UINT; break;
+      default: break;
+      }
+   }
+
+   if (rtv_fmt != DXGI_FORMAT_UNKNOWN && samples > 1 &&
+       !dzn_dxgi_format_supports_msaa(pdev, rtv_fmt, samples))
       return DXGI_FORMAT_UNKNOWN;
 
-   switch (dxgi_fmt) {
-   case DXGI_FORMAT_R8_UNORM: return DXGI_FORMAT_R8_UINT;
-   case DXGI_FORMAT_R8_SNORM: return DXGI_FORMAT_R8_SINT;
-   case DXGI_FORMAT_R8G8_UNORM: return DXGI_FORMAT_R8G8_UINT;
-   case DXGI_FORMAT_R8G8_SNORM: return DXGI_FORMAT_R8G8_SINT;
-   case DXGI_FORMAT_R8G8B8A8_UNORM: return DXGI_FORMAT_R8G8B8A8_UINT;
-   case DXGI_FORMAT_R8G8B8A8_SNORM: return DXGI_FORMAT_R8G8B8A8_SINT;
-   case DXGI_FORMAT_R16_UNORM: return DXGI_FORMAT_R16_UINT;
-   case DXGI_FORMAT_R16_SNORM: return DXGI_FORMAT_R16_SINT;
-   case DXGI_FORMAT_R16G16_UNORM: return DXGI_FORMAT_R16G16_UINT;
-   case DXGI_FORMAT_R16G16_SNORM: return DXGI_FORMAT_R16G16_SINT;
-   case DXGI_FORMAT_R16G16B16A16_UNORM: return DXGI_FORMAT_R16G16B16A16_UINT;
-   case DXGI_FORMAT_R16G16B16A16_SNORM: return DXGI_FORMAT_R16G16B16A16_SINT;
-   case DXGI_FORMAT_R10G10B10A2_UNORM: return DXGI_FORMAT_R10G10B10A2_UINT;
-   default: return DXGI_FORMAT_UNKNOWN;
-   }
+   return rtv_fmt;
 }
 
 DXGI_FORMAT
