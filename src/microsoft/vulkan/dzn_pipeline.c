@@ -470,6 +470,8 @@ static VkResult
 dzn_pipeline_compile_shader(struct dzn_device *device,
                             nir_shader *nir,
                             uint32_t input_clip_size,
+                            unsigned provoking_vertex,
+                            bool provoking_vertex_alternate,
                             D3D12_SHADER_BYTECODE *slot)
 {
    struct dzn_instance *instance =
@@ -486,6 +488,9 @@ dzn_pipeline_compile_shader(struct dzn_device *device,
           dzn_no_16bit_shader_types(pdev)),
       .shader_model_max = dzn_get_shader_model(pdev),
       .input_clip_size = input_clip_size,
+      .interpolate_at_vertex = provoking_vertex != 0,
+      .provoking_vertex = provoking_vertex,
+      .provoking_vertex_alternate = provoking_vertex_alternate,
       .advanced_texture_ops = pdev->options14.AdvancedTextureOpsSupported,
 #ifdef _WIN32
       .validator_version_max = dxil_get_validator_version(instance->dxil_validator),
@@ -857,6 +862,69 @@ dzn_graphics_pipeline_culls_everything(const VkGraphicsPipelineCreateInfo *info)
    return dzn_graphics_pipeline_draws_polygons(info);
 }
 
+static bool
+dzn_graphics_pipeline_provoking_last(const VkGraphicsPipelineCreateInfo *info)
+{
+   const VkPipelineRasterizationProvokingVertexStateCreateInfoEXT *pv_info =
+      info->pRasterizationState ?
+      vk_find_struct_const(info->pRasterizationState->pNext,
+                           PIPELINE_RASTERIZATION_PROVOKING_VERTEX_STATE_CREATE_INFO_EXT) :
+      NULL;
+
+   return pv_info &&
+          pv_info->provokingVertexMode == VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT;
+}
+
+/* Returns the vertex of a D3D12 primitive that is the last vertex in Vulkan.
+ * Sets *alternate for triangle strips, whose odd triangles D3D12 lists as
+ * (1, 3, 2), so their last vertex is vertex 1.
+ *
+ * shortcut: with a dynamic topology this follows the pipeline's static
+ * topology, and a geometry shader that emits strips of more than one
+ * triangle gets vertex 2 for all of them. Both need the strip parity or
+ * the topology at draw time; add them if an application needs them.
+ */
+static unsigned
+dzn_graphics_pipeline_last_vertex(const VkGraphicsPipelineCreateInfo *info,
+                                  const nir_shader *gs, bool *alternate)
+{
+   *alternate = false;
+
+   if (gs) {
+      switch (gs->info.gs.output_primitive) {
+      case MESA_PRIM_POINTS:
+         return 0;
+      case MESA_PRIM_LINE_STRIP:
+         return 1;
+      default:
+         return 2;
+      }
+   }
+
+   if (!info->pInputAssemblyState)
+      return 2;
+
+   switch (info->pInputAssemblyState->topology) {
+   case VK_PRIMITIVE_TOPOLOGY_POINT_LIST:
+   case VK_PRIMITIVE_TOPOLOGY_PATCH_LIST:
+      return 0;
+   case VK_PRIMITIVE_TOPOLOGY_LINE_LIST:
+   case VK_PRIMITIVE_TOPOLOGY_LINE_STRIP:
+   case VK_PRIMITIVE_TOPOLOGY_LINE_LIST_WITH_ADJACENCY:
+   case VK_PRIMITIVE_TOPOLOGY_LINE_STRIP_WITH_ADJACENCY:
+      return 1;
+   case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN:
+      /* dzn draws fans as lists of (i + 1, i + 2, 0). */
+      return 1;
+   case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP:
+   case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP_WITH_ADJACENCY:
+      *alternate = true;
+      return 2;
+   default:
+      return 2;
+   }
+}
+
 static VkResult
 dzn_graphics_pipeline_compile_shaders(struct dzn_device *device,
                                       struct dzn_graphics_pipeline *pipeline,
@@ -949,6 +1017,10 @@ dzn_graphics_pipeline_compile_shaders(struct dzn_device *device,
          yz_flip_mode = DXIL_SPIRV_Y_FLIP_UNCONDITIONAL;
    }
 
+   const bool provoking_last = dzn_graphics_pipeline_provoking_last(info);
+   const VkPrimitiveTopology topology = info->pInputAssemblyState ?
+      info->pInputAssemblyState->topology : VK_PRIMITIVE_TOPOLOGY_MAX_ENUM;
+
    bool force_sample_rate_shading =
       !dzn_graphics_pipeline_static_rast_discard(info) &&
       info->pMultisampleState &&
@@ -968,6 +1040,8 @@ dzn_graphics_pipeline_compile_shaders(struct dzn_device *device,
       _mesa_blake3_update(&pipeline_hash_ctx, &force_sample_rate_shading, sizeof(force_sample_rate_shading));
       _mesa_blake3_update(&pipeline_hash_ctx, &lower_view_index, sizeof(lower_view_index));
       _mesa_blake3_update(&pipeline_hash_ctx, &pipeline->use_gs_for_polygon_mode_point, sizeof(pipeline->use_gs_for_polygon_mode_point));
+      _mesa_blake3_update(&pipeline_hash_ctx, &provoking_last, sizeof(provoking_last));
+      _mesa_blake3_update(&pipeline_hash_ctx, &topology, sizeof(topology));
 
       u_foreach_bit(stage, active_stage_mask) {
          const VkPipelineShaderStageRequiredSubgroupSizeCreateInfo *subgroup_size_info =
@@ -1008,6 +1082,10 @@ dzn_graphics_pipeline_compile_shaders(struct dzn_device *device,
          if (stage != MESA_SHADER_FRAGMENT) {
             _mesa_blake3_update(&nir_hash_ctx, &lower_view_index, sizeof(lower_view_index));
             _mesa_blake3_update(&nir_hash_ctx, &force_sample_rate_shading, sizeof(force_sample_rate_shading));
+         } else if (provoking_last) {
+            /* The DXIL of the fragment shader depends on these. */
+            _mesa_blake3_update(&nir_hash_ctx, &provoking_last, sizeof(provoking_last));
+            _mesa_blake3_update(&nir_hash_ctx, &topology, sizeof(topology));
          }
          if (stage == MESA_SHADER_VERTEX)
             _mesa_blake3_update(&nir_hash_ctx, attribs_hash, sizeof(attribs_hash));
@@ -1206,7 +1284,18 @@ dzn_graphics_pipeline_compile_shaders(struct dzn_device *device,
       D3D12_SHADER_BYTECODE *slot =
          dzn_pipeline_get_gfx_shader_slot(out, stage);
 
-      ret = dzn_pipeline_compile_shader(device, pipeline->templates.shaders[stage].nir, prev_stage_output_clip_size, slot);
+      unsigned provoking_vertex = 0;
+      bool provoking_vertex_alternate = false;
+      if (stage == MESA_SHADER_FRAGMENT && provoking_last) {
+         provoking_vertex =
+            dzn_graphics_pipeline_last_vertex(info,
+                                              pipeline->templates.shaders[MESA_SHADER_GEOMETRY].nir,
+                                              &provoking_vertex_alternate);
+      }
+
+      ret = dzn_pipeline_compile_shader(device, pipeline->templates.shaders[stage].nir,
+                                        prev_stage_output_clip_size, provoking_vertex,
+                                        provoking_vertex_alternate, slot);
       if (ret != VK_SUCCESS)
          return ret;
 
@@ -2963,7 +3052,7 @@ dzn_compute_pipeline_compile_shader(struct dzn_device *device,
       }
    }
 
-   ret = dzn_pipeline_compile_shader(device, nir, 0, shader);
+   ret = dzn_pipeline_compile_shader(device, nir, 0, 0, false, shader);
    if (ret != VK_SUCCESS)
       goto out;
 
