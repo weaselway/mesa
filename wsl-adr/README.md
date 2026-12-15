@@ -32,6 +32,7 @@ module in dxgdrm's `docs/adr`. They are referred to as "weaselway NNNN" and
 | [0015](0015-pipeline-state-blobs-in-a-disk-cache.md) | d3d12 keeps pipeline state blobs in a disk cache, except on NVIDIA | Accepted |
 | [0016](0016-flatpak-sandbox-reaches-wsl-through-the-gl-extension.md) | In a Flatpak sandbox, Mesa reaches WSL through its GL extension | Accepted |
 | [0017](0017-one-va-lock-per-process.md) | All VADisplays of a process share one lock | Accepted |
+| [0018](0018-vendor-driver-libraries-stay-loaded.md) | dzn keeps the vendor driver's libraries loaded | Accepted |
 
 ## Known risks
 
