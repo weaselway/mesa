@@ -708,6 +708,9 @@ struct dzn_cmd_buffer_state {
          struct dzn_rendering_attachment colors[MAX_RTS];
          struct dzn_rendering_attachment depth, stencil;
       } attachments;
+      /* View formats bound instead of the attachments' own, see
+       * dzn_graphics_pipeline::blend. */
+      DXGI_FORMAT rtv_formats[MAX_RTS];
    } render;
    struct {
       BITSET_DECLARE(dirty, MAX_VBS);
@@ -1123,6 +1126,12 @@ struct dzn_graphics_pipeline {
    struct {
       bool dynamic_constants;
       float constants[4];
+      /* A logic op draws to a normalized attachment through an integer
+       * view: the view format (or DXGI_FORMAT_UNKNOWN to keep the
+       * attachment's own) and the attachment format the fragment shader
+       * converts its output for (or PIPE_FORMAT_NONE). */
+      DXGI_FORMAT logic_op_rtv_formats[MAX_RTS];
+      enum pipe_format logic_op_formats[MAX_RTS];
    } blend;
 
    bool rast_disabled_from_missing_position;
@@ -1217,6 +1226,10 @@ dzn_image_get_dxgi_format(const struct dzn_physical_device *pdev,
                           VkFormat format,
                           VkImageUsageFlags usage,
                           VkImageAspectFlags aspects);
+
+DXGI_FORMAT
+dzn_image_get_logic_op_rtv_format(const struct dzn_physical_device *pdev,
+                                  VkFormat format);
 
 VkFormat
 dzn_image_get_plane_format(VkFormat fmt, VkImageAspectFlags aspect);

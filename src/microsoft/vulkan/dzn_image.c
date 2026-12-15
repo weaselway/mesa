@@ -102,7 +102,7 @@ dzn_image_create(struct dzn_device *device,
 
    VK_MULTIALLOC(ma);
    VK_MULTIALLOC_DECL(&ma, struct dzn_image, image, 1);
-   VK_MULTIALLOC_DECL(&ma, DXGI_FORMAT, castable_formats, compat_format_count);
+   VK_MULTIALLOC_DECL(&ma, DXGI_FORMAT, castable_formats, compat_format_count + 1);
 
    if (!vk_multialloc_zalloc2(&ma, &device->vk.alloc, pAllocator, VK_SYSTEM_ALLOCATION_SCOPE_OBJECT)) {
       vk_free2(&device->vk.alloc, pAllocator, compat_formats);
@@ -148,6 +148,23 @@ dzn_image_create(struct dzn_device *device,
          continue;
 
       castable_formats[image->castable_format_count++] = dxgi_fmt;
+   }
+
+   /* A logic op draws to a normalized attachment through an integer view.
+    * An image with a list of castable formats has to name that format.
+    */
+   if (image->castable_format_count > 0 &&
+       (usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)) {
+      DXGI_FORMAT dxgi_fmt =
+         dzn_image_get_logic_op_rtv_format(pdev, image->vk.format);
+      bool listed = dxgi_fmt == DXGI_FORMAT_UNKNOWN;
+      for (uint32_t i = 0; i < image->castable_format_count; i++)
+         listed |= castable_formats[i] == dxgi_fmt;
+
+      if (!listed &&
+          (pCreateInfo->samples == 1 ||
+           dzn_dxgi_format_supports_msaa(pdev, dxgi_fmt, pCreateInfo->samples)))
+         castable_formats[image->castable_format_count++] = dxgi_fmt;
    }
 
    vk_free2(&device->vk.alloc, pAllocator, compat_formats);
@@ -337,6 +354,43 @@ dzn_image_create(struct dzn_device *device,
 
    *out = dzn_image_to_handle(image);
    return VK_SUCCESS;
+}
+
+/* D3D12 applies a logic op only to integer render target views. Returns the
+ * view format a color attachment needs for a logic op, or DXGI_FORMAT_UNKNOWN
+ * if it cannot take part in one. A normalized format gets the integer format
+ * of its family; the fragment shader then has to convert its output.
+ */
+DXGI_FORMAT
+dzn_image_get_logic_op_rtv_format(const struct dzn_physical_device *pdev,
+                                  VkFormat format)
+{
+   DXGI_FORMAT dxgi_fmt =
+      dzn_image_get_dxgi_format(pdev, format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
+                                VK_IMAGE_ASPECT_COLOR_BIT);
+
+   if (util_format_is_pure_integer(vk_format_to_pipe_format(format)))
+      return dxgi_fmt;
+
+   if (!pdev->options3.CastingFullyTypedFormatSupported)
+      return DXGI_FORMAT_UNKNOWN;
+
+   switch (dxgi_fmt) {
+   case DXGI_FORMAT_R8_UNORM: return DXGI_FORMAT_R8_UINT;
+   case DXGI_FORMAT_R8_SNORM: return DXGI_FORMAT_R8_SINT;
+   case DXGI_FORMAT_R8G8_UNORM: return DXGI_FORMAT_R8G8_UINT;
+   case DXGI_FORMAT_R8G8_SNORM: return DXGI_FORMAT_R8G8_SINT;
+   case DXGI_FORMAT_R8G8B8A8_UNORM: return DXGI_FORMAT_R8G8B8A8_UINT;
+   case DXGI_FORMAT_R8G8B8A8_SNORM: return DXGI_FORMAT_R8G8B8A8_SINT;
+   case DXGI_FORMAT_R16_UNORM: return DXGI_FORMAT_R16_UINT;
+   case DXGI_FORMAT_R16_SNORM: return DXGI_FORMAT_R16_SINT;
+   case DXGI_FORMAT_R16G16_UNORM: return DXGI_FORMAT_R16G16_UINT;
+   case DXGI_FORMAT_R16G16_SNORM: return DXGI_FORMAT_R16G16_SINT;
+   case DXGI_FORMAT_R16G16B16A16_UNORM: return DXGI_FORMAT_R16G16B16A16_UINT;
+   case DXGI_FORMAT_R16G16B16A16_SNORM: return DXGI_FORMAT_R16G16B16A16_SINT;
+   case DXGI_FORMAT_R10G10B10A2_UNORM: return DXGI_FORMAT_R10G10B10A2_UINT;
+   default: return DXGI_FORMAT_UNKNOWN;
+   }
 }
 
 DXGI_FORMAT
