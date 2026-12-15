@@ -31,6 +31,14 @@ bool wsl_got_store(const struct link_map *lm, void **slot, void *value);
  */
 bool wsl_got_pin_self(void);
 
+/* Keeps every loaded library of the WSL driver store loaded for good. A
+ * vendor driver that is unloaded and loaded again runs its constructors a
+ * second time against libraries that stayed loaded: Intel's libigc.so then
+ * registers its LLVM options twice in libLLVM-14.so, which glibc never
+ * unloads, and LLVM aborts. Call it after a D3D12 device exists.
+ */
+void wsl_pin_vendor_drivers(void);
+
 #ifdef __cplusplus
 }
 #endif
