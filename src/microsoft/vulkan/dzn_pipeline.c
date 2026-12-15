@@ -2014,9 +2014,11 @@ dzn_graphics_pipeline_use_logic_op(struct dzn_graphics_pipeline *pipeline,
          continue;
       }
 
+      bool needs_copy;
       DXGI_FORMAT rtv_fmt =
          dzn_image_get_logic_op_rtv_format(pdev, color_fmts[i],
-                                           in_ms->rasterizationSamples);
+                                           in_ms->rasterizationSamples,
+                                           &needs_copy);
       uint8_t view_mask, view_care;
       if (!dzn_logic_op_view_write_mask(pfmt, in_blend->pAttachments[i].colorWriteMask,
                                         &view_mask, &view_care) ||
@@ -2031,6 +2033,8 @@ dzn_graphics_pipeline_use_logic_op(struct dzn_graphics_pipeline *pipeline,
 
          pipeline->blend.logic_op_rtv_formats[i] = rtv_fmt;
          pipeline->blend.logic_op_formats[i] = pfmt;
+         if (needs_copy)
+            pipeline->blend.logic_op_copy_mask |= BITFIELD_BIT(i);
       }
 
       mask |= view_mask;
@@ -2047,6 +2051,7 @@ dzn_graphics_pipeline_use_logic_op(struct dzn_graphics_pipeline *pipeline,
           sizeof(pipeline->blend.logic_op_rtv_formats));
    memset(pipeline->blend.logic_op_formats, 0,
           sizeof(pipeline->blend.logic_op_formats));
+   pipeline->blend.logic_op_copy_mask = 0;
 
    if (has_op_target) {
       mesa_logw_once("dzn: logic op on these color attachments is not supported, "
