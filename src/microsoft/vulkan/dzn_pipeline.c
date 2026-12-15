@@ -1962,21 +1962,62 @@ translate_logic_op(VkLogicOp in)
    }
 }
 
+/* Translates a color write mask to the components of the view a logic op
+ * draws through. care gets the components that view has. Returns false if
+ * no view write mask does the same.
+ */
+static bool
+dzn_logic_op_view_write_mask(enum pipe_format format, VkColorComponentFlags in,
+                             uint8_t *mask, uint8_t *care)
+{
+   const struct util_format_description *desc = util_format_description(format);
+   bool packed = dzn_logic_op_format_is_packed(format);
+   uint8_t present = 0;
+
+   *mask = *care = 0;
+   for (unsigned c = 0; c < 4; c++) {
+      unsigned chan = desc->swizzle[c];
+      if (chan > PIPE_SWIZZLE_W)
+         continue;
+
+      present |= BITFIELD_BIT(c);
+      if (packed)
+         continue;
+
+      *care |= BITFIELD_BIT(chan);
+      if (in & BITFIELD_BIT(c))
+         *mask |= BITFIELD_BIT(chan);
+   }
+
+   if (packed) {
+      /* The view has the whole texel in one component. */
+      *care = 1;
+      if ((in & present) == present)
+         *mask = 1;
+      else if (in & present)
+         return false;
+   }
+
+   return true;
+}
+
 /* D3D12 has one logic op and one write mask for all render targets, and
  * rejects a logic op when any render target is not an integer view. Vulkan
  * applies no logic op to float and sRGB attachments, so a pipeline mixing
- * them with other attachments, or using different write masks, cannot be
- * expressed. Such pipelines get no logic op.
+ * them with other attachments, or using write masks that differ in a
+ * component two attachments have, cannot be expressed. Such pipelines get
+ * no logic op. write_mask gets the write mask for all render targets.
  */
 static bool
 dzn_graphics_pipeline_use_logic_op(struct dzn_graphics_pipeline *pipeline,
                                    const struct dzn_physical_device *pdev,
                                    const VkPipelineColorBlendStateCreateInfo *in_blend,
-                                   bool alpha_to_coverage,
-                                   const VkFormat *color_fmts)
+                                   const VkPipelineMultisampleStateCreateInfo *in_ms,
+                                   const VkFormat *color_fmts,
+                                   uint8_t *write_mask)
 {
    bool has_op_target = false, has_plain_target = false, unsupported = false;
-   VkColorComponentFlags mask = 0;
+   uint8_t mask = 0, care = 0;
 
    for (uint32_t i = 0; i < in_blend->attachmentCount; i++) {
       if (color_fmts[i] == VK_FORMAT_UNDEFINED)
@@ -1988,26 +2029,34 @@ dzn_graphics_pipeline_use_logic_op(struct dzn_graphics_pipeline *pipeline,
          continue;
       }
 
-      DXGI_FORMAT rtv_fmt = dzn_image_get_logic_op_rtv_format(pdev, color_fmts[i]);
-      if (rtv_fmt == DXGI_FORMAT_UNKNOWN ||
-          (has_op_target && in_blend->pAttachments[i].colorWriteMask != mask))
+      DXGI_FORMAT rtv_fmt =
+         dzn_image_get_logic_op_rtv_format(pdev, color_fmts[i],
+                                           in_ms->rasterizationSamples);
+      uint8_t view_mask, view_care;
+      if (!dzn_logic_op_view_write_mask(pfmt, in_blend->pAttachments[i].colorWriteMask,
+                                        &view_mask, &view_care) ||
+          rtv_fmt == DXGI_FORMAT_UNKNOWN ||
+          ((view_mask ^ mask) & view_care & care))
          unsupported = true;
 
       if (!util_format_is_pure_integer(pfmt)) {
          /* Alpha to coverage needs the float alpha of output 0. */
-         if (i == 0 && alpha_to_coverage)
+         if (i == 0 && in_ms->alphaToCoverageEnable)
             unsupported = true;
 
          pipeline->blend.logic_op_rtv_formats[i] = rtv_fmt;
          pipeline->blend.logic_op_formats[i] = pfmt;
       }
 
-      mask = in_blend->pAttachments[i].colorWriteMask;
+      mask |= view_mask;
+      care |= view_care;
       has_op_target = true;
    }
 
-   if (has_op_target && !has_plain_target && !unsupported)
+   if (has_op_target && !has_plain_target && !unsupported) {
+      *write_mask = mask;
       return true;
+   }
 
    memset(pipeline->blend.logic_op_rtv_formats, 0,
           sizeof(pipeline->blend.logic_op_rtv_formats));
@@ -2105,20 +2154,13 @@ dzn_graphics_pipeline_translate_blend(struct dzn_graphics_pipeline *pipeline,
          desc->IndependentBlendEnable = true;
    }
 
+   uint8_t logic_op_write_mask;
    if (in_blend->logicOpEnable &&
        dzn_graphics_pipeline_use_logic_op(pipeline, pdev, in_blend,
-                                          in_ms->alphaToCoverageEnable,
-                                          color_fmts)) {
-      /* D3D12 only reads RenderTarget[0] for a logic op. All attachments
-       * have the same write mask here, but attachment 0 can be unused.
-       */
-      for (uint32_t i = 0; i < in_blend->attachmentCount; i++) {
-         if (color_fmts[i] != VK_FORMAT_UNDEFINED) {
-            desc->RenderTarget[0].RenderTargetWriteMask =
-               in_blend->pAttachments[i].colorWriteMask;
-            break;
-         }
-      }
+                                          in_ms, color_fmts,
+                                          &logic_op_write_mask)) {
+      /* D3D12 only reads RenderTarget[0] for a logic op. */
+      desc->RenderTarget[0].RenderTargetWriteMask = logic_op_write_mask;
       desc->IndependentBlendEnable = false;
       desc->RenderTarget[0].LogicOpEnable = true;
       desc->RenderTarget[0].LogicOp = translate_logic_op(in_blend->logicOp);

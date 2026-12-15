@@ -32,7 +32,6 @@
 #include "nir_builder.h"
 #include "nir_builtin_builder.h"
 #include "nir_format_convert.h"
-#include "util/format/u_format.h"
 #include "dxil_nir.h"
 #include "vk_nir_convert_ycbcr.h"
 
@@ -1108,6 +1107,31 @@ dzn_nir_polygon_point_mode_gs(const nir_shader *previous_shader, struct dzn_nir_
    return b->shader;
 }
 
+/* Whether the integer view has the components of this output in another
+ * order than the shader, or packed into one.
+ *
+ * shortcut: an output with a component qualifier keeps its order, which is
+ * wrong for these formats. Upgrade when a shader combines the two.
+ */
+static bool
+logic_op_output_reorders(const nir_variable *var, enum pipe_format format)
+{
+   const struct util_format_description *desc = util_format_description(format);
+
+   if (var->data.location_frac != 0)
+      return false;
+
+   if (dzn_logic_op_format_is_packed(format))
+      return true;
+
+   for (unsigned c = 0; c < 4; c++) {
+      if (desc->swizzle[c] <= PIPE_SWIZZLE_W && desc->swizzle[c] != c)
+         return true;
+   }
+
+   return false;
+}
+
 static bool
 lower_logic_op_output(nir_builder *b, nir_intrinsic_instr *intr, void *data)
 {
@@ -1129,9 +1153,10 @@ lower_logic_op_output(nir_builder *b, nir_intrinsic_instr *intr, void *data)
    const struct util_format_description *desc = util_format_description(format);
    unsigned bits[4];
    for (unsigned c = 0; c < 4; c++) {
+      unsigned comp = c + var->data.location_frac;
       /* Components the format lacks are dropped by the view anyway. */
-      bits[c] = desc->swizzle[c] <= PIPE_SWIZZLE_W ?
-                desc->channel[desc->swizzle[c]].size : 8;
+      bits[c] = comp < 4 && desc->swizzle[comp] <= PIPE_SWIZZLE_W ?
+                desc->channel[desc->swizzle[comp]].size : 8;
    }
 
    b->cursor = nir_before_instr(&intr->instr);
@@ -1139,14 +1164,44 @@ lower_logic_op_output(nir_builder *b, nir_intrinsic_instr *intr, void *data)
    value = util_format_is_snorm(format) ?
            nir_format_float_to_snorm(b, value, bits) :
            nir_format_float_to_unorm(b, value, bits);
+
+   if (logic_op_output_reorders(var, format)) {
+      bool packed = dzn_logic_op_format_is_packed(format);
+      nir_def *zero = nir_imm_int(b, 0);
+      nir_def *comps[4] = { zero, zero, zero, zero };
+
+      /* The lowering to temporaries leaves one whole store per output. */
+      assert(nir_intrinsic_write_mask(intr) == BITFIELD_MASK(intr->num_components));
+
+      for (unsigned c = 0; c < value->num_components; c++) {
+         unsigned chan = desc->swizzle[c];
+         if (chan > PIPE_SWIZZLE_W)
+            continue;
+
+         nir_def *comp = nir_channel(b, value, c);
+         if (packed) {
+            comps[0] = nir_ior(b, comps[0],
+                               nir_ishl_imm(b, comp, desc->channel[chan].shift));
+         } else {
+            comps[chan] = comp;
+         }
+      }
+
+      value = nir_vec(b, comps, 4);
+      intr->num_components = 4;
+      nir_intrinsic_set_write_mask(intr, 0xf);
+   }
+
    nir_src_rewrite(&intr->src[1], value);
    return true;
 }
 
 /* D3D12 only applies a logic op to integer render target views, so a
- * normalized attachment is drawn through the UINT or SINT view of its
- * format. Convert the color outputs for those attachments the way the
- * hardware converts float colors for a normalized format.
+ * normalized attachment is drawn through an integer view. Convert the color
+ * outputs for those attachments the way the hardware converts float colors
+ * for a normalized format, and put them where the view has that component:
+ * B8G8R8A8 is drawn through R8G8B8A8_UINT, A8 through R8_UINT and a packed
+ * 16-bit format through R16_UINT.
  *
  * formats[i] is the format of color attachment i if it needs this, or
  * PIPE_FORMAT_NONE.
@@ -1170,6 +1225,7 @@ dzn_nir_lower_logic_op_outputs(nir_shader *nir, const enum pipe_format *formats)
          continue;
 
       var->type = glsl_vector_type(util_format_is_snorm(format) ? GLSL_TYPE_INT : GLSL_TYPE_UINT,
+                                   logic_op_output_reorders(var, format) ? 4 :
                                    glsl_get_vector_elements(var->type));
    }
    nir_fixup_deref_types(nir);
