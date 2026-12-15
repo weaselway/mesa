@@ -27,6 +27,7 @@
 #include <directx/dxgiformat.h>
 
 #include "nir.h"
+#include "util/format/u_format.h"
 
 struct dzn_indirect_draw_rewrite_params {
    uint32_t draw_buf_stride;
@@ -158,6 +159,16 @@ struct dzn_nir_point_gs_info {
 };
 nir_shader *
 dzn_nir_polygon_point_mode_gs(const nir_shader *vs, struct dzn_nir_point_gs_info *info);
+
+/* A logic op draws to a packed 16-bit attachment through an R16_UINT view,
+ * so the whole texel is one component there.
+ */
+static inline bool
+dzn_logic_op_format_is_packed(enum pipe_format format)
+{
+   return util_format_get_blocksize(format) == 2 &&
+          !util_format_description(format)->is_array;
+}
 
 bool
 dzn_nir_lower_logic_op_outputs(nir_shader *nir, const enum pipe_format *formats);
