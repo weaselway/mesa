@@ -7,9 +7,12 @@
 
 #include <dlfcn.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
+
+#include "util/macros.h"
 
 bool
 wsl_got_pin_self(void)
@@ -17,6 +20,39 @@ wsl_got_pin_self(void)
    Dl_info self;
    return dladdr((void *)wsl_got_pin_self, &self) && self.dli_fname &&
           dlopen(self.dli_fname, RTLD_LAZY | RTLD_NOLOAD | RTLD_NODELETE);
+}
+
+struct driver_paths {
+   char *paths[64];
+   unsigned count;
+};
+
+static int
+find_vendor_driver(struct dl_phdr_info *info, size_t size, void *data)
+{
+   struct driver_paths *found = data;
+   /* Matches /usr/lib/wsl/drivers/ and its copy in a Flatpak sandbox. */
+   if (strstr(info->dlpi_name, "/wsl/drivers/") &&
+       found->count < ARRAY_SIZE(found->paths)) {
+      char *path = strdup(info->dlpi_name);
+      if (path)
+         found->paths[found->count++] = path;
+   }
+   return 0;
+}
+
+void
+wsl_pin_vendor_drivers(void)
+{
+   /* dlopen must not run inside dl_iterate_phdr, it holds the loader lock. */
+   struct driver_paths found = {0};
+   dl_iterate_phdr(find_vendor_driver, &found);
+   for (unsigned i = 0; i < found.count; i++) {
+      void *handle = dlopen(found.paths[i], RTLD_LAZY | RTLD_NOLOAD | RTLD_NODELETE);
+      if (handle)
+         dlclose(handle);
+      free(found.paths[i]);
+   }
 }
 
 /* glibc stores absolute addresses in the dynamic section, other loaders keep
