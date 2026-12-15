@@ -33,6 +33,8 @@ module in dxgdrm's `docs/adr`. They are referred to as "weaselway NNNN" and
 | [0016](0016-flatpak-sandbox-reaches-wsl-through-the-gl-extension.md) | In a Flatpak sandbox, Mesa reaches WSL through its GL extension | Accepted |
 | [0017](0017-one-va-lock-per-process.md) | All VADisplays of a process share one lock | Accepted |
 | [0018](0018-vendor-driver-libraries-stay-loaded.md) | dzn keeps the vendor driver's libraries loaded | Accepted |
+| [0019](0019-provoking-vertex-through-attribute-at-vertex.md) | dzn reads flat inputs at the last vertex through attributeAtVertex | Accepted |
+| [0020](0020-logic-ops-through-integer-views.md) | dzn applies logic ops through integer render target views | Accepted |
 
 ## Known risks
 
@@ -70,5 +72,12 @@ Found while writing these records, details in the linked files:
 - In a Flatpak sandbox, `libd3d12core.so` loads WSL's libraries through a
   `dlopen` hook in its GOT, the same way as 0012
   ([0016](0016-flatpak-sandbox-reaches-wsl-through-the-gl-extension.md)).
+- dzn's last-vertex mode reads the wrong vertex with a dynamic topology
+  that differs from the static one, after a primitive restart in a strip, and
+  for strips from a geometry shader
+  ([0019](0019-provoking-vertex-through-attribute-at-vertex.md)).
+- Some logic op pipelines draw without the logic op, and a logic op draw to
+  an imported B8G8R8A8 or packed 16-bit image removes the device
+  ([0020](0020-logic-ops-through-integer-views.md)).
 - Each release branch is a separate rebase, and its commits can differ from
   those on `main` ([0001](0001-patch-stack-on-release-branches-and-main.md)).
