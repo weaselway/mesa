@@ -143,4 +143,7 @@ struct dzn_nir_point_gs_info {
 nir_shader *
 dzn_nir_polygon_point_mode_gs(const nir_shader *vs, struct dzn_nir_point_gs_info *info);
 
+bool
+dzn_nir_lower_logic_op_outputs(nir_shader *nir, const enum pipe_format *formats);
+
 #endif
