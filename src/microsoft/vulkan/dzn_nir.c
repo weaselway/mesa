@@ -31,6 +31,8 @@
 #include "nir_to_dxil.h"
 #include "nir_builder.h"
 #include "nir_builtin_builder.h"
+#include "nir_format_convert.h"
+#include "util/format/u_format.h"
 #include "dxil_nir.h"
 #include "vk_nir_convert_ycbcr.h"
 
@@ -1104,4 +1106,72 @@ dzn_nir_polygon_point_mode_gs(const nir_shader *previous_shader, struct dzn_nir_
 
    NIR_PASS(_, nir, nir_lower_var_copies);
    return b->shader;
+}
+
+static bool
+lower_logic_op_output(nir_builder *b, nir_intrinsic_instr *intr, void *data)
+{
+   const enum pipe_format *formats = data;
+
+   if (intr->intrinsic != nir_intrinsic_store_deref)
+      return false;
+
+   nir_variable *var = nir_intrinsic_get_var(intr, 0);
+   if (!var || var->data.mode != nir_var_shader_out ||
+       var->data.location < FRAG_RESULT_DATA0 || var->data.index != 0 ||
+       !glsl_type_is_vector_or_scalar(var->type))
+      return false;
+
+   enum pipe_format format = formats[var->data.location - FRAG_RESULT_DATA0];
+   if (format == PIPE_FORMAT_NONE)
+      return false;
+
+   const struct util_format_description *desc = util_format_description(format);
+   unsigned bits[4];
+   for (unsigned c = 0; c < 4; c++) {
+      /* Components the format lacks are dropped by the view anyway. */
+      bits[c] = desc->swizzle[c] <= PIPE_SWIZZLE_W ?
+                desc->channel[desc->swizzle[c]].size : 8;
+   }
+
+   b->cursor = nir_before_instr(&intr->instr);
+   nir_def *value = nir_f2f32(b, intr->src[1].ssa);
+   value = util_format_is_snorm(format) ?
+           nir_format_float_to_snorm(b, value, bits) :
+           nir_format_float_to_unorm(b, value, bits);
+   nir_src_rewrite(&intr->src[1], value);
+   return true;
+}
+
+/* D3D12 only applies a logic op to integer render target views, so a
+ * normalized attachment is drawn through the UINT or SINT view of its
+ * format. Convert the color outputs for those attachments the way the
+ * hardware converts float colors for a normalized format.
+ *
+ * formats[i] is the format of color attachment i if it needs this, or
+ * PIPE_FORMAT_NONE.
+ */
+bool
+dzn_nir_lower_logic_op_outputs(nir_shader *nir, const enum pipe_format *formats)
+{
+   assert(nir->info.stage == MESA_SHADER_FRAGMENT);
+
+   if (!nir_shader_intrinsics_pass(nir, lower_logic_op_output,
+                                   nir_metadata_control_flow, (void *)formats))
+      return false;
+
+   nir_foreach_shader_out_variable(var, nir) {
+      if (var->data.location < FRAG_RESULT_DATA0 || var->data.index != 0 ||
+          !glsl_type_is_vector_or_scalar(var->type))
+         continue;
+
+      enum pipe_format format = formats[var->data.location - FRAG_RESULT_DATA0];
+      if (format == PIPE_FORMAT_NONE)
+         continue;
+
+      var->type = glsl_vector_type(util_format_is_snorm(format) ? GLSL_TYPE_INT : GLSL_TYPE_UINT,
+                                   glsl_get_vector_elements(var->type));
+   }
+   nir_fixup_deref_types(nir);
+   return true;
 }
