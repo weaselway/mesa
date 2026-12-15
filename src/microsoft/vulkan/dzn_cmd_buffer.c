@@ -4014,7 +4014,9 @@ dzn_cmd_buffer_triangle_fan_create_index(struct dzn_cmd_buffer *cmdbuf, uint32_t
    ID3D12Resource_Map(index_buf, 0, NULL, &cpu_ptr);
    cpu_ptr = (uint8_t *)cpu_ptr + index_offset;
 
-   /* TODO: VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT */
+   /* With VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT, the fragment shader
+    * reads flat inputs from vertex 1 (i + 2).
+    */
    if (index_size == 2) {
       uint16_t *indices = (uint16_t *)cpu_ptr;
       for (uint32_t t = 0; t < triangle_count; t++) {
