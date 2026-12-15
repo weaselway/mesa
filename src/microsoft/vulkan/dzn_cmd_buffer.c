@@ -1899,8 +1899,12 @@ dzn_cmd_buffer_alloc_internal_buf(struct dzn_cmd_buffer *cmdbuf,
    return VK_SUCCESS;
 }
 
+/* rtv_formats, if not NULL, names the view formats to bind instead of the
+ * attachments' own (DXGI_FORMAT_UNKNOWN keeps the attachment's format).
+ */
 static void
-dzn_cmd_buffer_set_render_targets(struct dzn_cmd_buffer *cmdbuf)
+dzn_cmd_buffer_set_render_targets(struct dzn_cmd_buffer *cmdbuf,
+                                  const DXGI_FORMAT *rtv_formats)
 {
    D3D12_CPU_DESCRIPTOR_HANDLE rt_handles[MAX_RTS] = { 0 };
    D3D12_CPU_DESCRIPTOR_HANDLE zs_handle = { 0 };
@@ -1919,7 +1923,18 @@ dzn_cmd_buffer_set_render_targets(struct dzn_cmd_buffer *cmdbuf)
       }
 
       struct dzn_image *img = container_of(iview->vk.image, struct dzn_image, vk);
-      rt_handles[i] = dzn_cmd_buffer_get_rtv(cmdbuf, img, &iview->rtv_desc);
+      D3D12_RENDER_TARGET_VIEW_DESC desc = iview->rtv_desc;
+      if (rtv_formats && rtv_formats[i] != DXGI_FORMAT_UNKNOWN)
+         desc.Format = rtv_formats[i];
+      rt_handles[i] = dzn_cmd_buffer_get_rtv(cmdbuf, img, &desc);
+   }
+
+   if (rtv_formats) {
+      memcpy(cmdbuf->state.render.rtv_formats, rtv_formats,
+             sizeof(cmdbuf->state.render.rtv_formats));
+   } else {
+      memset(cmdbuf->state.render.rtv_formats, 0,
+             sizeof(cmdbuf->state.render.rtv_formats));
    }
 
    struct dzn_image_view *z_iview = cmdbuf->state.render.attachments.depth.iview;
@@ -4387,6 +4402,16 @@ dzn_cmd_buffer_prepare_draw(struct dzn_cmd_buffer *cmdbuf, bool indexed)
       dzn_cmd_buffer_update_ibview(cmdbuf);
 
    dzn_cmd_buffer_update_pipeline(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS);
+
+   /* A logic op pipeline draws to normalized attachments through integer
+    * views, every other pipeline through the attachments' own format.
+    */
+   const struct dzn_graphics_pipeline *gfx = (const struct dzn_graphics_pipeline *)
+      cmdbuf->state.bindpoint[VK_PIPELINE_BIND_POINT_GRAPHICS].pipeline;
+   if (memcmp(gfx->blend.logic_op_rtv_formats, cmdbuf->state.render.rtv_formats,
+              sizeof(cmdbuf->state.render.rtv_formats)) != 0)
+      dzn_cmd_buffer_set_render_targets(cmdbuf, gfx->blend.logic_op_rtv_formats);
+
    VkResult result =
       dzn_cmd_buffer_update_heaps(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS);
    if (result != VK_SUCCESS)
@@ -5337,7 +5362,7 @@ dzn_CmdClearAttachments(VkCommandBuffer commandBuffer,
    }
 
    if (restore_render_targets)
-      dzn_cmd_buffer_set_render_targets(cmdbuf);
+      dzn_cmd_buffer_set_render_targets(cmdbuf, NULL);
 }
 
 static D3D12_RESOLVE_MODE
@@ -5755,7 +5780,7 @@ dzn_CmdBeginRendering(VkCommandBuffer commandBuffer,
       }
    }
 
-   dzn_cmd_buffer_set_render_targets(cmdbuf);
+   dzn_cmd_buffer_set_render_targets(cmdbuf, NULL);
 
    cmdbuf->state.multiview.num_views = MAX2(util_bitcount(pRenderingInfo->viewMask), 1);
    cmdbuf->state.multiview.view_mask = MAX2(pRenderingInfo->viewMask, 1);
