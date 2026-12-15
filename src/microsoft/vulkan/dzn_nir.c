@@ -522,7 +522,9 @@ dzn_nir_triangle_fan_rewrite_index_shader(uint8_t old_index_size)
                                  nir_vec2(&b, indices[0], indices[1]));
       }
 
-      /* TODO: VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT */
+      /* With VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT, the fragment shader
+       * reads flat inputs from vertex 1 (i + 2).
+       */
       new_indices =
          nir_vec3(&b, nir_channel(&b, old_index12, 0),
                   nir_channel(&b, old_index12, 1), old_index0);
