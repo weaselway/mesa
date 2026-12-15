@@ -87,6 +87,11 @@ struct nir_to_dxil_options {
    bool advanced_texture_ops;
    bool vulkan_bindless;
    unsigned provoking_vertex;
+   /* Odd primitives read flat inputs from vertex provoking_vertex - 1, for
+    * the last vertex of triangle strips, whose odd triangles D3D lists as
+    * (1, 3, 2).
+    */
+   bool provoking_vertex_alternate;
    unsigned num_kernel_globals;
    unsigned input_clip_size;
    enum dxil_environment environment;
