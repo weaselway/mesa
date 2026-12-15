@@ -1938,10 +1938,65 @@ translate_logic_op(VkLogicOp in)
    }
 }
 
+/* D3D12 applies a logic op only to integer render target views. Returns the
+ * view format a color attachment needs for a logic op, or DXGI_FORMAT_UNKNOWN
+ * if it cannot take part in one.
+ */
+static DXGI_FORMAT
+dzn_logic_op_rtv_format(const struct dzn_physical_device *pdev, VkFormat fmt)
+{
+   if (util_format_is_pure_integer(vk_format_to_pipe_format(fmt)))
+      return dzn_image_get_dxgi_format(pdev, fmt, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
+                                       VK_IMAGE_ASPECT_COLOR_BIT);
+   return DXGI_FORMAT_UNKNOWN;
+}
+
+/* D3D12 has one logic op and one write mask for all render targets, and
+ * rejects a logic op when any render target is not an integer view. Vulkan
+ * applies no logic op to float and sRGB attachments, so a pipeline mixing
+ * them with other attachments, or using different write masks, cannot be
+ * expressed. Such pipelines get no logic op.
+ */
+static bool
+dzn_graphics_pipeline_use_logic_op(const struct dzn_physical_device *pdev,
+                                   const VkPipelineColorBlendStateCreateInfo *in_blend,
+                                   const VkFormat *color_fmts)
+{
+   bool has_op_target = false, has_plain_target = false, unsupported = false;
+   VkColorComponentFlags mask = 0;
+
+   for (uint32_t i = 0; i < in_blend->attachmentCount; i++) {
+      if (color_fmts[i] == VK_FORMAT_UNDEFINED)
+         continue;
+
+      enum pipe_format pfmt = vk_format_to_pipe_format(color_fmts[i]);
+      if (util_format_is_float(pfmt) || util_format_is_srgb(pfmt)) {
+         has_plain_target = true;
+         continue;
+      }
+
+      if (dzn_logic_op_rtv_format(pdev, color_fmts[i]) == DXGI_FORMAT_UNKNOWN ||
+          (has_op_target && in_blend->pAttachments[i].colorWriteMask != mask))
+         unsupported = true;
+
+      mask = in_blend->pAttachments[i].colorWriteMask;
+      has_op_target = true;
+   }
+
+   if (has_op_target && (has_plain_target || unsupported)) {
+      mesa_logw_once("dzn: logic op on these color attachments is not supported, "
+                     "drawing without it");
+      return false;
+   }
+
+   return has_op_target;
+}
+
 static void
 dzn_graphics_pipeline_translate_blend(struct dzn_graphics_pipeline *pipeline,
                                       D3D12_PIPELINE_STATE_STREAM_DESC *out,
-                                      const VkGraphicsPipelineCreateInfo *in)
+                                      const VkGraphicsPipelineCreateInfo *in,
+                                      const VkFormat *color_fmts)
 {
    const VkPipelineColorBlendStateCreateInfo *in_blend =
       dzn_graphics_pipeline_static_rast_discard(in) ? NULL : in->pColorBlendState;
@@ -1958,9 +2013,6 @@ dzn_graphics_pipeline_translate_blend(struct dzn_graphics_pipeline *pipeline,
    bool support_alpha_blend_factor = pdev->options13.AlphaBlendFactorSupported;
 
    d3d12_gfx_pipeline_state_stream_new_desc(out, BLEND, D3D12_BLEND_DESC, desc);
-   D3D12_LOGIC_OP logicop =
-      in_blend->logicOpEnable ?
-      translate_logic_op(in_blend->logicOp) : D3D12_LOGIC_OP_NOOP;
    desc->AlphaToCoverageEnable = in_ms->alphaToCoverageEnable;
    memcpy(pipeline->blend.constants, in_blend->blendConstants,
           sizeof(pipeline->blend.constants));
@@ -1971,15 +2023,13 @@ dzn_graphics_pipeline_translate_blend(struct dzn_graphics_pipeline *pipeline,
                  sizeof(*in_blend->pAttachments)) != 0)
          desc->IndependentBlendEnable = true;
 
-      desc->RenderTarget[i].BlendEnable =
-         in_blend->pAttachments[i].blendEnable;
       desc->RenderTarget[i].RenderTargetWriteMask =
          in_blend->pAttachments[i].colorWriteMask;
 
-      if (in_blend->logicOpEnable) {
-         desc->RenderTarget[i].LogicOpEnable = true;
-         desc->RenderTarget[i].LogicOp = logicop;
-      } else {
+      /* "If logicOpEnable is VK_TRUE, [...] blending is disabled" */
+      if (!in_blend->logicOpEnable) {
+         desc->RenderTarget[i].BlendEnable =
+            in_blend->pAttachments[i].blendEnable;
          desc->RenderTarget[i].SrcBlend =
             translate_blend_factor(in_blend->pAttachments[i].srcColorBlendFactor, false, support_alpha_blend_factor);
          desc->RenderTarget[i].DestBlend =
@@ -2001,6 +2051,23 @@ dzn_graphics_pipeline_translate_blend(struct dzn_graphics_pipeline *pipeline,
              desc->RenderTarget[i].BlendOpAlpha == D3D12_BLEND_OP_MAX)
             desc->RenderTarget[i].SrcBlendAlpha = desc->RenderTarget[i].DestBlendAlpha = D3D12_BLEND_ONE;
       }
+   }
+
+   if (in_blend->logicOpEnable &&
+       dzn_graphics_pipeline_use_logic_op(pdev, in_blend, color_fmts)) {
+      /* D3D12 only reads RenderTarget[0] for a logic op. All attachments
+       * have the same write mask here, but attachment 0 can be unused.
+       */
+      for (uint32_t i = 0; i < in_blend->attachmentCount; i++) {
+         if (color_fmts[i] != VK_FORMAT_UNDEFINED) {
+            desc->RenderTarget[0].RenderTargetWriteMask =
+               in_blend->pAttachments[i].colorWriteMask;
+            break;
+         }
+      }
+      desc->IndependentBlendEnable = false;
+      desc->RenderTarget[0].LogicOpEnable = true;
+      desc->RenderTarget[0].LogicOp = translate_logic_op(in_blend->logicOp);
    }
 }
 
@@ -2262,7 +2329,6 @@ dzn_graphics_pipeline_create(struct dzn_device *device,
    dzn_graphics_pipeline_translate_rast(device, pipeline, stream_desc, pCreateInfo);
    dzn_graphics_pipeline_translate_ms(pipeline, stream_desc, pCreateInfo);
    dzn_graphics_pipeline_translate_zsa(device, pipeline, stream_desc, pCreateInfo);
-   dzn_graphics_pipeline_translate_blend(pipeline, stream_desc, pCreateInfo);
 
    unsigned view_mask = 0;
    if (pass) {
@@ -2304,6 +2370,8 @@ dzn_graphics_pipeline_create(struct dzn_device *device,
     * the PSO sample count when nothing else is bound. */
    while (color_count > 0 && color_fmts[color_count - 1] == VK_FORMAT_UNDEFINED)
       color_count--;
+
+   dzn_graphics_pipeline_translate_blend(pipeline, stream_desc, pCreateInfo, color_fmts);
 
    if (color_count > 0) {
       d3d12_gfx_pipeline_state_stream_new_desc(stream_desc, RENDER_TARGET_FORMATS, struct D3D12_RT_FORMAT_ARRAY, rts);
