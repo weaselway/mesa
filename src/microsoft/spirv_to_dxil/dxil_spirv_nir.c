@@ -424,33 +424,19 @@ dxil_spirv_nir_lower_load_push_constant(nir_shader *shader,
 struct lower_yz_flip_data {
    bool *reads_sysval_ubo;
    const struct dxil_spirv_runtime_conf *rt_conf;
+   /* Position stores already flipped per viewport, skipped by lower_yz_flip(). */
+   struct set *flipped;
 };
 
-static bool
-lower_yz_flip(struct nir_builder *builder, nir_instr *instr,
-              void *cb_data)
+/* Returns pos with Y and Z flipped as the flip masks say for viewport
+ * vp_index, or for viewport 0 if vp_index is NULL.
+ */
+static nir_def *
+yz_flip_pos(struct nir_builder *builder, struct lower_yz_flip_data *data,
+            nir_def *pos, nir_def *vp_index)
 {
-   struct lower_yz_flip_data *data =
-      (struct lower_yz_flip_data *)cb_data;
-
-   if (instr->type != nir_instr_type_intrinsic)
-      return false;
-
-   nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
-
-   if (intrin->intrinsic != nir_intrinsic_store_deref)
-      return false;
-
-   nir_variable *var = nir_intrinsic_get_var(intrin, 0);
-   if (var->data.mode != nir_var_shader_out ||
-       var->data.location != VARYING_SLOT_POS)
-      return false;
-
-   builder->cursor = nir_before_instr(instr);
-
    const struct dxil_spirv_runtime_conf *rt_conf = data->rt_conf;
 
-   nir_def *pos = intrin->src[1].ssa;
    nir_def *y_pos = nir_channel(builder, pos, 1);
    nir_def *z_pos = nir_channel(builder, pos, 2);
    nir_def *y_flip_mask = NULL, *z_flip_mask = NULL, *dyn_yz_flip_mask = NULL;
@@ -496,7 +482,12 @@ lower_yz_flip(struct nir_builder *builder, nir_instr *instr,
    else if (rt_conf->yz_flip.mode & DXIL_SPIRV_Z_FLIP_CONDITIONAL)
       z_flip_mask = nir_ushr_imm(builder, dyn_yz_flip_mask, DXIL_SPIRV_Z_FLIP_SHIFT);
 
-   /* TODO: Multi-viewport */
+   if (vp_index) {
+      if (y_flip_mask)
+         y_flip_mask = nir_ushr(builder, y_flip_mask, vp_index);
+      if (z_flip_mask)
+         z_flip_mask = nir_ushr(builder, z_flip_mask, vp_index);
+   }
 
    if (y_flip_mask) {
       nir_def *flip = nir_test_mask(builder, y_flip_mask, 1);
@@ -514,12 +505,87 @@ lower_yz_flip(struct nir_builder *builder, nir_instr *instr,
                         z_pos);
    }
 
-   nir_def *def = nir_vec4(builder,
-                               nir_channel(builder, pos, 0),
-                               y_pos,
-                               z_pos,
-                               nir_channel(builder, pos, 3));
-   nir_src_rewrite(&intrin->src[1], def);
+   return nir_vec4(builder,
+                   nir_channel(builder, pos, 0),
+                   y_pos,
+                   z_pos,
+                   nir_channel(builder, pos, 3));
+}
+
+static bool
+is_output_store(nir_instr *instr, gl_varying_slot slot)
+{
+   if (instr->type != nir_instr_type_intrinsic)
+      return false;
+
+   nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
+   if (intrin->intrinsic != nir_intrinsic_store_deref)
+      return false;
+
+   nir_variable *var = nir_intrinsic_get_var(intrin, 0);
+   return var && var->data.mode == nir_var_shader_out &&
+          var->data.location == slot;
+}
+
+static bool
+lower_yz_flip(struct nir_builder *builder, nir_instr *instr,
+              void *cb_data)
+{
+   struct lower_yz_flip_data *data =
+      (struct lower_yz_flip_data *)cb_data;
+
+   if (!is_output_store(instr, VARYING_SLOT_POS) ||
+       (data->flipped && _mesa_set_search(data->flipped, instr)))
+      return false;
+
+   nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
+   builder->cursor = nir_before_instr(instr);
+   nir_src_rewrite(&intrin->src[1],
+                   yz_flip_pos(builder, data, intrin->src[1].ssa, NULL));
+   return true;
+}
+
+/* A geometry shader that writes the viewport index flips each vertex for its
+ * own viewport. nir_lower_io_vars_to_temporaries() has put the output stores
+ * right before each EmitVertex, so the values are found in the same block.
+ */
+static bool
+lower_yz_flip_at_emit(struct nir_builder *builder, nir_instr *instr,
+                      void *cb_data)
+{
+   struct lower_yz_flip_data *data =
+      (struct lower_yz_flip_data *)cb_data;
+
+   if (instr->type != nir_instr_type_intrinsic ||
+       nir_instr_as_intrinsic(instr)->intrinsic != nir_intrinsic_emit_vertex)
+      return false;
+
+   nir_intrinsic_instr *pos_store = NULL;
+   nir_def *vp_index = NULL;
+   for (nir_instr *prev = nir_instr_prev(instr); prev; prev = nir_instr_prev(prev)) {
+      if (prev->type == nir_instr_type_intrinsic &&
+          nir_instr_as_intrinsic(prev)->intrinsic == nir_intrinsic_emit_vertex)
+         break;
+      if (!pos_store && is_output_store(prev, VARYING_SLOT_POS))
+         pos_store = nir_instr_as_intrinsic(prev);
+      if (!vp_index && is_output_store(prev, VARYING_SLOT_VIEWPORT))
+         vp_index = nir_instr_as_intrinsic(prev)->src[1].ssa;
+   }
+
+   if (!pos_store || !vp_index)
+      return false;
+
+   /* The viewport store may come after the position store, so move the
+    * position store right before EmitVertex. A second position store
+    * there instead made Intel's D3D12 driver draw nothing.
+    */
+   builder->cursor = nir_before_instr(instr);
+   nir_def *pos = yz_flip_pos(builder, data, pos_store->src[1].ssa,
+                              nir_channel(builder, vp_index, 0));
+   nir_store_deref(builder, nir_src_as_deref(pos_store->src[0]), pos,
+                   nir_intrinsic_write_mask(pos_store));
+   _mesa_set_add(data->flipped, nir_instr_prev(instr));
+   nir_instr_remove(&pos_store->instr);
    return true;
 }
 
@@ -532,11 +598,24 @@ dxil_spirv_nir_lower_yz_flip(nir_shader *shader,
       .rt_conf = rt_conf,
       .reads_sysval_ubo = reads_sysval_ubo,
    };
+   bool progress = false;
 
-   return nir_shader_instructions_pass(shader, lower_yz_flip,
-                                       nir_metadata_control_flow |
-                                       nir_metadata_loop_analysis,
-                                       &data);
+   if (shader->info.stage == MESA_SHADER_GEOMETRY &&
+       nir_find_variable_with_location(shader, nir_var_shader_out,
+                                       VARYING_SLOT_VIEWPORT)) {
+      data.flipped = _mesa_pointer_set_create(NULL);
+      progress |= nir_shader_instructions_pass(shader, lower_yz_flip_at_emit,
+                                               nir_metadata_control_flow |
+                                               nir_metadata_loop_analysis,
+                                               &data);
+   }
+
+   progress |= nir_shader_instructions_pass(shader, lower_yz_flip,
+                                            nir_metadata_control_flow |
+                                            nir_metadata_loop_analysis,
+                                            &data);
+   _mesa_set_destroy(data.flipped, NULL);
+   return progress;
 }
 
 static bool
