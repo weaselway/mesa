@@ -261,6 +261,7 @@ struct dzn_nir_options {
    bool lower_view_index;
    bool lower_view_index_to_rt_layer;
    enum pipe_format *vi_conversions;
+   const enum pipe_format *logic_op_formats;
    const nir_shader_compiler_options *nir_opts;
 };
 
@@ -341,6 +342,9 @@ dzn_pipeline_get_nir_shader(struct dzn_device *device,
       if (needs_conv)
          NIR_PASS(_, *nir, dxil_nir_lower_vs_vertex_conversion, options->vi_conversions);
    }
+
+   if (stage == MESA_SHADER_FRAGMENT && options->logic_op_formats)
+      NIR_PASS(_, *nir, dzn_nir_lower_logic_op_outputs, options->logic_op_formats);
 
    if (cache) {
       /* Cache this additional metadata */
@@ -1042,6 +1046,7 @@ dzn_graphics_pipeline_compile_shaders(struct dzn_device *device,
       _mesa_blake3_update(&pipeline_hash_ctx, &pipeline->use_gs_for_polygon_mode_point, sizeof(pipeline->use_gs_for_polygon_mode_point));
       _mesa_blake3_update(&pipeline_hash_ctx, &provoking_last, sizeof(provoking_last));
       _mesa_blake3_update(&pipeline_hash_ctx, &topology, sizeof(topology));
+      _mesa_blake3_update(&pipeline_hash_ctx, pipeline->blend.logic_op_formats, sizeof(pipeline->blend.logic_op_formats));
 
       u_foreach_bit(stage, active_stage_mask) {
          const VkPipelineShaderStageRequiredSubgroupSizeCreateInfo *subgroup_size_info =
@@ -1082,10 +1087,13 @@ dzn_graphics_pipeline_compile_shaders(struct dzn_device *device,
          if (stage != MESA_SHADER_FRAGMENT) {
             _mesa_blake3_update(&nir_hash_ctx, &lower_view_index, sizeof(lower_view_index));
             _mesa_blake3_update(&nir_hash_ctx, &force_sample_rate_shading, sizeof(force_sample_rate_shading));
-         } else if (provoking_last) {
-            /* The DXIL of the fragment shader depends on these. */
-            _mesa_blake3_update(&nir_hash_ctx, &provoking_last, sizeof(provoking_last));
-            _mesa_blake3_update(&nir_hash_ctx, &topology, sizeof(topology));
+         } else {
+            if (provoking_last) {
+               /* The DXIL of the fragment shader depends on these. */
+               _mesa_blake3_update(&nir_hash_ctx, &provoking_last, sizeof(provoking_last));
+               _mesa_blake3_update(&nir_hash_ctx, &topology, sizeof(topology));
+            }
+            _mesa_blake3_update(&nir_hash_ctx, pipeline->blend.logic_op_formats, sizeof(pipeline->blend.logic_op_formats));
          }
          if (stage == MESA_SHADER_VERTEX)
             _mesa_blake3_update(&nir_hash_ctx, attribs_hash, sizeof(attribs_hash));
@@ -1107,6 +1115,7 @@ dzn_graphics_pipeline_compile_shaders(struct dzn_device *device,
          .lower_view_index = lower_view_index,
          .lower_view_index_to_rt_layer = stage == last_raster_stage ? lower_view_index : false,
          .vi_conversions = vi_conversions,
+         .logic_op_formats = pipeline->blend.logic_op_formats,
          .nir_opts = &nir_opts,
       };
 
@@ -1938,19 +1947,6 @@ translate_logic_op(VkLogicOp in)
    }
 }
 
-/* D3D12 applies a logic op only to integer render target views. Returns the
- * view format a color attachment needs for a logic op, or DXGI_FORMAT_UNKNOWN
- * if it cannot take part in one.
- */
-static DXGI_FORMAT
-dzn_logic_op_rtv_format(const struct dzn_physical_device *pdev, VkFormat fmt)
-{
-   if (util_format_is_pure_integer(vk_format_to_pipe_format(fmt)))
-      return dzn_image_get_dxgi_format(pdev, fmt, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
-                                       VK_IMAGE_ASPECT_COLOR_BIT);
-   return DXGI_FORMAT_UNKNOWN;
-}
-
 /* D3D12 has one logic op and one write mask for all render targets, and
  * rejects a logic op when any render target is not an integer view. Vulkan
  * applies no logic op to float and sRGB attachments, so a pipeline mixing
@@ -1958,8 +1954,10 @@ dzn_logic_op_rtv_format(const struct dzn_physical_device *pdev, VkFormat fmt)
  * expressed. Such pipelines get no logic op.
  */
 static bool
-dzn_graphics_pipeline_use_logic_op(const struct dzn_physical_device *pdev,
+dzn_graphics_pipeline_use_logic_op(struct dzn_graphics_pipeline *pipeline,
+                                   const struct dzn_physical_device *pdev,
                                    const VkPipelineColorBlendStateCreateInfo *in_blend,
+                                   bool alpha_to_coverage,
                                    const VkFormat *color_fmts)
 {
    bool has_op_target = false, has_plain_target = false, unsupported = false;
@@ -1975,21 +1973,38 @@ dzn_graphics_pipeline_use_logic_op(const struct dzn_physical_device *pdev,
          continue;
       }
 
-      if (dzn_logic_op_rtv_format(pdev, color_fmts[i]) == DXGI_FORMAT_UNKNOWN ||
+      DXGI_FORMAT rtv_fmt = dzn_image_get_logic_op_rtv_format(pdev, color_fmts[i]);
+      if (rtv_fmt == DXGI_FORMAT_UNKNOWN ||
           (has_op_target && in_blend->pAttachments[i].colorWriteMask != mask))
          unsupported = true;
+
+      if (!util_format_is_pure_integer(pfmt)) {
+         /* Alpha to coverage needs the float alpha of output 0. */
+         if (i == 0 && alpha_to_coverage)
+            unsupported = true;
+
+         pipeline->blend.logic_op_rtv_formats[i] = rtv_fmt;
+         pipeline->blend.logic_op_formats[i] = pfmt;
+      }
 
       mask = in_blend->pAttachments[i].colorWriteMask;
       has_op_target = true;
    }
 
-   if (has_op_target && (has_plain_target || unsupported)) {
+   if (has_op_target && !has_plain_target && !unsupported)
+      return true;
+
+   memset(pipeline->blend.logic_op_rtv_formats, 0,
+          sizeof(pipeline->blend.logic_op_rtv_formats));
+   memset(pipeline->blend.logic_op_formats, 0,
+          sizeof(pipeline->blend.logic_op_formats));
+
+   if (has_op_target) {
       mesa_logw_once("dzn: logic op on these color attachments is not supported, "
                      "drawing without it");
-      return false;
    }
 
-   return has_op_target;
+   return false;
 }
 
 static void
@@ -2054,7 +2069,9 @@ dzn_graphics_pipeline_translate_blend(struct dzn_graphics_pipeline *pipeline,
    }
 
    if (in_blend->logicOpEnable &&
-       dzn_graphics_pipeline_use_logic_op(pdev, in_blend, color_fmts)) {
+       dzn_graphics_pipeline_use_logic_op(pipeline, pdev, in_blend,
+                                          in_ms->alphaToCoverageEnable,
+                                          color_fmts)) {
       /* D3D12 only reads RenderTarget[0] for a logic op. All attachments
        * have the same write mask here, but attachment 0 can be unused.
        */
@@ -2381,6 +2398,8 @@ dzn_graphics_pipeline_create(struct dzn_device *device,
       rts->NumRenderTargets = color_count;
       for (uint32_t i = 0; i < color_count; i++) {
          rts->RTFormats[i] =
+            pipeline->blend.logic_op_rtv_formats[i] != DXGI_FORMAT_UNKNOWN ?
+            pipeline->blend.logic_op_rtv_formats[i] :
             dzn_image_get_dxgi_format(pdev, color_fmts[i],
                                       VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
                                       VK_IMAGE_ASPECT_COLOR_BIT);
