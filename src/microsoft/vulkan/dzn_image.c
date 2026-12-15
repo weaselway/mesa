@@ -102,7 +102,8 @@ dzn_image_create(struct dzn_device *device,
 
    VK_MULTIALLOC(ma);
    VK_MULTIALLOC_DECL(&ma, struct dzn_image, image, 1);
-   VK_MULTIALLOC_DECL(&ma, DXGI_FORMAT, castable_formats, compat_format_count + 1);
+   /* Every view format can add the integer format a logic op needs. */
+   VK_MULTIALLOC_DECL(&ma, DXGI_FORMAT, castable_formats, 2 * (compat_format_count + 1));
 
    if (!vk_multialloc_zalloc2(&ma, &device->vk.alloc, pAllocator, VK_SYSTEM_ALLOCATION_SCOPE_OBJECT)) {
       vk_free2(&device->vk.alloc, pAllocator, compat_formats);
@@ -152,23 +153,29 @@ dzn_image_create(struct dzn_device *device,
 
    /* A logic op draws to a normalized attachment through an integer view.
     * The list of castable formats has to name that format if the image has
-    * a list, or if the format is not of the image format's family.
+    * a list, or if the format is not of the image format's family. This
+    * holds for every format the image can be viewed with.
     */
    if (usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) {
-      DXGI_FORMAT dxgi_fmt =
-         dzn_image_get_logic_op_rtv_format(pdev, image->vk.format,
-                                           pCreateInfo->samples);
       DXGI_FORMAT image_fmt =
          dzn_image_get_dxgi_format(pdev, image->vk.format, usage, 0);
-      bool listed = dxgi_fmt == DXGI_FORMAT_UNKNOWN ||
-         (image->castable_format_count == 0 &&
-          dzn_get_typeless_dxgi_format(dxgi_fmt) ==
-          dzn_get_typeless_dxgi_format(image_fmt));
-      for (uint32_t i = 0; i < image->castable_format_count; i++)
-         listed |= castable_formats[i] == dxgi_fmt;
 
-      if (!listed)
-         castable_formats[image->castable_format_count++] = dxgi_fmt;
+      for (uint32_t f = 0; f <= compat_format_count; f++) {
+         DXGI_FORMAT dxgi_fmt =
+            dzn_image_get_logic_op_rtv_format(pdev,
+                                              f < compat_format_count ?
+                                              compat_formats[f] : image->vk.format,
+                                              pCreateInfo->samples);
+         bool listed = dxgi_fmt == DXGI_FORMAT_UNKNOWN ||
+            (image->castable_format_count == 0 &&
+             dzn_get_typeless_dxgi_format(dxgi_fmt) ==
+             dzn_get_typeless_dxgi_format(image_fmt));
+         for (uint32_t i = 0; i < image->castable_format_count; i++)
+            listed |= castable_formats[i] == dxgi_fmt;
+
+         if (!listed)
+            castable_formats[image->castable_format_count++] = dxgi_fmt;
+      }
    }
 
    vk_free2(&device->vk.alloc, pAllocator, compat_formats);
