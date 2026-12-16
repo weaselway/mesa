@@ -274,29 +274,13 @@ d3d12_init_screen_caps(struct d3d12_screen *screen)
    u_init_pipe_screen_caps(&screen->base, caps->accelerated);
 
 #if !defined(_WIN32) && !defined(_GAMING_XBOX)
-   /* WSL: the host GPU is reached through /dev/dxg, not a DRM render node, so
-    * u_init_pipe_screen_caps() cannot learn DRM_CAP_PRIME and leaves this at 0,
-    * which in turn suppresses EXT_image_dma_buf_import{,_modifiers} in EGL and
-    * makes the compositor fall back to wl_shm for every client buffer.
-    *
-    * We do implement the export/import round trip: WINSYS_HANDLE_TYPE_FD maps
-    * onto D3D12 CreateSharedHandle/OpenSharedHandle, whose handle is a real fd
-    * on this platform and survives being passed to another process over
-    * SCM_RIGHTS. The stride/offset/modifier that ride along with a dma-buf are
-    * meaningless to us -- OpenSharedHandle recovers the true layout from the
-    * resource -- but both ends of the handoff are this same driver, so nothing
-    * outside our own code has to agree with that convention.
-    */
-   caps->dmabuf = DRM_PRIME_CAP_IMPORT | DRM_PRIME_CAP_EXPORT;
-
-   /* Every fence is already backed by an eventfd that SetEventOnCompletion()
-    * signals (see d3d12_fence_create_event), which is all a native fence fd has
-    * to be: something poll() reports ready when the GPU is done. Advertising it
-    * turns on EGL_ANDROID_native_fence_sync, which is not just a nicety here --
-    * clients that do their frame-end synchronization through EGL fences rather
-    * than eglSwapBuffers (Chromium's Ozone/Wayland backend, for one) otherwise
-    * never trigger a flush at all, and their rendering piles up unsubmitted. */
-   caps->native_fence_fd = true;
+   /* Exports are dma-bufs from the dxgdrm node that wrap a D3D12 shared handle,
+    * and fence fds are sync_files it makes (wsl-adr 0003, 0005). Without the
+    * node there are neither. */
+   if (screen->dxgdrm_fd >= 0) {
+      caps->dmabuf = DRM_PRIME_CAP_IMPORT | DRM_PRIME_CAP_EXPORT;
+      caps->native_fence_fd = true;
+   }
 
    /* Mapped onto dxgkrnl context priorities, see d3dkmt_priority.h. */
    caps->context_priority_mask = PIPE_CONTEXT_PRIORITY_LOW |
@@ -1491,8 +1475,8 @@ d3d12_screen_init_dxgdrm(struct d3d12_screen *screen, int fd)
       if (screen->dxgdrm_is_kms)
          d3d12_screen_resource_init_kms(&screen->base);
    } else {
-      /* None is not an error: fences are then just eventfds and cannot be
-       * imported into a syncobj. */
+      /* None is not an error: the screen then exports no dma-bufs and no
+       * fence fds. */
       screen->dxgdrm_fd = wsl_open_dxgdrm_node(0);
    }
 }
