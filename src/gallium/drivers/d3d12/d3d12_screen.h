@@ -179,10 +179,10 @@ struct d3d12_screen {
    bool supports_dynamic_queue_priority;
 
 #ifndef _WIN32
-   /* An fd on the dxgdrm render node, or -1. Only used to turn the eventfd
-    * behind a d3d12 fence into a real sync_file (see fence_get_fd). Opened here,
-    * at screen creation, because that is before Chromium's GPU sandbox closes --
-    * the same reason /dev/dxg is opened this early. */
+   /* An fd on the dxgdrm node, or -1. It wraps exports as dma-bufs, makes
+    * sync_files from fences, imports syncobjs and holds GEM handles for
+    * scanout. Opened at screen creation, before Chromium's GPU sandbox
+    * closes. */
    int dxgdrm_fd;
 
    /* Whether dxgdrm_fd is the fd this screen was created for and is the

@@ -96,20 +96,9 @@ fail:
    return NULL;
 }
 
-/*
- * Hand out a file descriptor that becomes readable once this fence signals.
- *
- * There is no sync_file to be had here -- the GPU is reached through /dev/dxg,
- * not DRM -- but d3d12_fence_create_event() already backs every fence with an
- * eventfd that SetEventOnCompletion() signals, and d3d12_fence_wait_event()
- * already waits on it with sync_wait(). That is exactly the contract
- * EGL_ANDROID_native_fence_sync needs: a descriptor a poll() reports ready when
- * the GPU is done. So we register the event if it is not registered yet and
- * dup the fd out.
- *
- * The consumer only polls, never reads, so the eventfd stays readable for every
- * waiter once signalled.
- */
+#ifndef _WIN32
+/* A sync_file from another driver or process. There is no ID3D12Fence behind
+ * it, so it can only be waited on by the CPU (wsl-adr 0005). */
 struct d3d12_fence *
 d3d12_import_fence_fd(struct d3d12_screen *screen, int fd)
 {
@@ -134,7 +123,6 @@ d3d12_import_fence_fd(struct d3d12_screen *screen, int fd)
    return ret;
 }
 
-#ifndef _WIN32
 /* An opaque fd from a Vulkan semaphore. dzn exports those as DRM syncobjs on
  * the dxgdrm node, so keep the syncobj and move sync_files in and out of it.
  */
@@ -327,34 +315,28 @@ fence_get_fd(struct pipe_screen *pscreen, struct pipe_fence_handle *pfence)
 {
    struct d3d12_fence *fence = d3d12_fence(pfence);
 
-   if (!fence->foreign_fd && !d3d12_fence_ensure_event_registered(fence))
+   /* An imported fence fd is already a sync_file. */
+   if (fence->foreign_fd)
+      return os_dupfd_cloexec(fence->event_fd);
+
+   if (!d3d12_fence_ensure_event_registered(fence))
       return -1;
 
-   /* Hand out a real sync_file when the dxgdrm node is there to mint one. A
-    * dup of the eventfd polls identically, but that is where the resemblance
-    * stops: it fails SYNC_IOC_FILE_INFO, and drm_syncobj refuses to import it,
-    * which is fatal rather than merely lossy -- Chromium's explicit-sync path
-    * discards the frame when the import fails (wayland_surface.cc:444). */
+   /* dxgdrm turns the eventfd into a sync_file (wsl-adr 0005). */
    struct d3d12_screen *screen = d3d12_screen(pscreen);
+   struct drm_dxgdrm_fence_from_eventfd args = {};
+   args.eventfd = fence->event_fd;
+   args.fd = -1;
 
-   if (screen->dxgdrm_fd >= 0) {
-      struct drm_dxgdrm_fence_from_eventfd args = {};
-      args.eventfd = fence->event_fd;
-      args.fd = -1;
+   if (screen->dxgdrm_fd < 0 ||
+       drmIoctl(screen->dxgdrm_fd, DRM_IOCTL_DXGDRM_FENCE_FROM_EVENTFD, &args))
+      return -1;
 
-      if (drmIoctl(screen->dxgdrm_fd, DRM_IOCTL_DXGDRM_FENCE_FROM_EVENTFD,
-                   &args) == 0) {
-         /* Only a real sync_file lets the compositor wait on the fence; an
-          * eventfd dup can't be imported, so the frame-end stall in
-          * d3d12_flush_cmdlist() must stay on for the fallback below. */
-         util_dynarray_foreach(&fence->exported_writes, struct d3d12_bo *, bo)
-            p_atomic_set(&(*bo)->explicit_sync, true);
-         return args.fd;
-      }
-      /* Fall through: an eventfd is still better than no fence at all. */
-   }
-
-   return os_dupfd_cloexec(fence->event_fd);
+   /* The client syncs these writes explicitly from here on, so the frame-end
+    * stall in d3d12_flush_cmdlist() can skip them (wsl-adr 0004). */
+   util_dynarray_foreach(&fence->exported_writes, struct d3d12_bo *, bo)
+      p_atomic_set(&(*bo)->explicit_sync, true);
+   return args.fd;
 }
 
 /* Makes the syncobj signal once done, a fence that covers the work to signal

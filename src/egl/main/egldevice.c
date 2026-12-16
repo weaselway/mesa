@@ -26,19 +26,10 @@
  **************************************************************************/
 
 #ifdef HAVE_LIBDRM
-#include <fcntl.h>
-#include <limits.h>
-#include <stdio.h>
-#include <string.h>
-#include <unistd.h>
-#include <sys/stat.h>
-#include <sys/sysmacros.h>
 #include <xf86drm.h>
 #endif
 #include "util/compiler.h"
 #include "util/macros.h"
-#include "util/u_atomic.h"
-#include "util/u_call_once.h"
 #include "util/u_debug.h"
 
 #include "eglcurrent.h"
@@ -242,100 +233,6 @@ out:
 }
 
 #ifdef HAVE_LIBDRM
-/* WSL: /dev/dxg is not a DRM device, so the d3d12 screen comes up as EGL's
- * software device, which by construction has no render node to report. Anything
- * that asks an EGLDisplay which DRM device backs it then gets nothing, and two
- * things we want turn out to gate on exactly that:
- * meta-wayland-dma-buf.c:1932 drops zwp_linux_dmabuf_v1 to version 3 (no
- * feedback) without a device path, and meta-wayland-linux-drm-syncobj.c:481
- * refuses to advertise linux-drm-syncobj-v1 at all.
- *
- * The dxgdrm module exists to be that answer -- a render node that allocates
- * nothing, whose job is to be identified and to carry syncobjs. If one is
- * present, report its path for the software device. Matching on the driver name
- * rather than "the only DRM device around" keeps this from firing on a genuine
- * software device that happens to share a machine with a real GPU.
- */
-static const char *_egl_software_render_node;
-
-/* Set once a display in this process got a d3d12 screen. */
-static bool _egl_d3d12_screen;
-
-void
-_eglNoteD3D12Screen(void)
-{
-   p_atomic_set(&_egl_d3d12_screen, true);
-}
-
-/* Whether the render node at path belongs to the dxgdrm driver. Asks sysfs
- * rather than opening the node, so other GPUs' nodes are never touched. */
-static bool
-_eglIsDxgdrmNode(const char *path)
-{
-   struct stat st;
-   char link[PATH_MAX], target[PATH_MAX];
-   ssize_t len;
-
-   if (stat(path, &st) != 0 || !S_ISCHR(st.st_mode))
-      return false;
-
-   snprintf(link, sizeof(link), "/sys/dev/char/%u:%u/device/driver",
-            major(st.st_rdev), minor(st.st_rdev));
-   len = readlink(link, target, sizeof(target) - 1);
-   if (len < 0)
-      return false;
-   target[len] = '\0';
-
-   const char *name = strrchr(target, '/');
-   return !strcmp(name ? name + 1 : target, "dxgdrm");
-}
-
-static void
-_eglInitSoftwareRenderNode(void)
-{
-   drmDevicePtr devices[64];
-   int num_devs;
-
-   if (access("/dev/dxg", F_OK) != 0)
-      return;
-
-   /* drmGetDevices2() returns the total count, which can exceed what it
-    * stored. */
-   num_devs = MIN2(drmGetDevices2(0, devices, ARRAY_SIZE(devices)),
-                   (int)ARRAY_SIZE(devices));
-
-   for (int i = 0; i < num_devs; i++) {
-      if (_egl_software_render_node ||
-          !(devices[i]->available_nodes & (1 << DRM_NODE_RENDER)))
-         continue;
-
-      const char *path = devices[i]->nodes[DRM_NODE_RENDER];
-      if (_eglIsDxgdrmNode(path))
-         _egl_software_render_node = strdup(path);
-   }
-
-   if (num_devs > 0)
-      drmFreeDevices(devices, num_devs);
-}
-
-/* Deliberately lazy rather than folded into _eglDeviceRefreshList(): that only
- * runs from eglQueryDevicesEXT(), which a client asking its own display for a
- * device path never calls. */
-static const char *
-_eglSoftwareRenderNode(void)
-{
-   static util_once_flag once = UTIL_ONCE_FLAG_INIT;
-
-   /* Only the d3d12 driver is served by dxgdrm; llvmpipe/softpipe are real
-    * software devices and must not claim a render node, also not when
-    * llvmpipe is a fallback after d3d12 failed to come up. */
-   if (!p_atomic_read(&_egl_d3d12_screen))
-      return NULL;
-
-   util_call_once(&once, _eglInitSoftwareRenderNode);
-   return _egl_software_render_node;
-}
-
 drmDevicePtr
 _eglDeviceDrm(_EGLDevice *dev)
 {
@@ -456,10 +353,10 @@ _eglQueryDeviceStringEXT(_EGLDevice *dev, EGLint name)
       if (!_eglDeviceSupports(dev, _EGL_DEVICE_DRM_RENDER_NODE))
          break;
 #ifdef HAVE_LIBDRM
-      /* A software device has no render node of its own -- unless a dxgdrm
-       * node is standing in for one. NULL when there is none. */
+      /* EGLDevice represents a software device, so no render node
+       * should be advertised. */
       if (_eglDeviceSupports(dev, _EGL_DEVICE_SOFTWARE))
-         return _eglSoftwareRenderNode();
+         return NULL;
       /* We create EGLDevice's only for render capable devices. */
       assert(dev->device->available_nodes & (1 << DRM_NODE_RENDER));
       return dev->device->nodes[DRM_NODE_RENDER];

@@ -123,10 +123,10 @@ d3d12_create_fence(struct d3d12_screen *screen, bool signal_new);
 struct d3d12_fence *
 d3d12_create_fence_raw(ID3D12Fence *d3d12_fence_obj, uint64_t fence_value);
 
+#ifndef _WIN32
 struct d3d12_fence *
 d3d12_import_fence_fd(struct d3d12_screen *screen, int fd);
 
-#ifndef _WIN32
 struct d3d12_fence *
 d3d12_import_syncobj_fd(struct d3d12_screen *screen, int fd);
 
