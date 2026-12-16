@@ -48,7 +48,8 @@ class d3d12_video_encoder_references_manager_hevc : public d3d12_video_encoder_r
    void end_frame()
    { }
 
-   d3d12_video_encoder_references_manager_hevc(bool fArrayOfTextures) : m_fArrayOfTextures(fArrayOfTextures)
+   d3d12_video_encoder_references_manager_hevc(bool fArrayOfTextures, bool fIntelLegacyEncode)
+      : m_fArrayOfTextures(fArrayOfTextures), m_fIntelLegacyEncode(fIntelLegacyEncode)
    {
       // Reserve memory for typical HEVC encoder usage to avoid per-frame allocations
       m_CurrentFrameReferencesData.pReferenceFramesReconPictureDescriptors.reserve(PIPE_H265_MAX_DPB_SIZE);
@@ -94,6 +95,8 @@ class d3d12_video_encoder_references_manager_hevc : public d3d12_video_encoder_r
    bool m_isCurrentFrameUsedAsReference = false;
    D3D12_VIDEO_ENCODER_PICTURE_CONTROL_CODEC_DATA_HEVC2 m_curFrameState = {};
    bool m_fArrayOfTextures = false;
+   // Lay out the DPB descriptors the way Intel drivers on the legacy EncodeFrame path need them
+   bool m_fIntelLegacyEncode = false;
 };
 
 #endif
