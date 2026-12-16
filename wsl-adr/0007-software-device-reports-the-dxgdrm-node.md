@@ -1,6 +1,6 @@
 # 0007. EGL's software device reports the dxgdrm render node for d3d12
 
-Status: Accepted
+Status: Superseded by 0022
 
 ## Context
 
