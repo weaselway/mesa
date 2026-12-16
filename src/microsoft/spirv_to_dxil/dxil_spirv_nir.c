@@ -162,6 +162,44 @@ dxil_spirv_nir_prep(nir_shader *nir)
    NIR_PASS(_, nir, nir_propagate_invariant, false);
 }
 
+/* A struct-typed varying becomes one signature element spanning several
+ * rows. Intel's D3D12 driver reads 0 from attributeAtVertex for rows above
+ * the first, which breaks flat inputs with a last provoking vertex. Split
+ * the struct into one variable per member, the same way in every stage so
+ * the signatures still match.
+ *
+ * shortcut: arrays of structs stay whole (their member locations
+ * interleave), split them too if a shader needs it.
+ */
+static bool
+split_struct_io_vars(nir_shader *nir)
+{
+   bool progress = false;
+   bool split;
+   do {
+      split = false;
+      nir_foreach_variable_with_modes(var, nir, nir_var_shader_in | nir_var_shader_out) {
+         const struct glsl_type *type = var->type;
+         if (nir_is_arrayed_io(var, nir->info.stage))
+            type = glsl_get_array_element(type);
+         if (!glsl_type_is_struct(type))
+            continue;
+
+         var->num_members = glsl_get_length(type);
+         var->members = ralloc_array(nir, nir_variable_data, var->num_members);
+         for (unsigned i = 0; i < var->num_members; i++) {
+            var->members[i] = var->data;
+            var->members[i].location += glsl_get_struct_location_offset(type, i);
+         }
+         split = true;
+      }
+      /* Members that are structs themselves get split in the next round. */
+      if (split)
+         progress |= nir_split_per_member_structs(nir);
+   } while (split);
+   return progress;
+}
+
 static void
 shared_var_info(const struct glsl_type* type, unsigned* size, unsigned* align)
 {
@@ -1139,6 +1177,7 @@ dxil_spirv_nir_passes(nir_shader *nir,
    NIR_PASS(_, nir, nir_lower_global_vars_to_local);
    NIR_PASS(_, nir, nir_split_var_copies);
    NIR_PASS(_, nir, nir_lower_var_copies);
+   NIR_PASS(_, nir, split_struct_io_vars);
    NIR_PASS(_, nir, nir_lower_io_array_vars_to_elements_no_indirects, false);
 
 
