@@ -209,6 +209,9 @@ flush_fail:
    debug_printf("[d3d12_video_encoder] d3d12_video_encoder_flush failed for fenceValue: %" PRIu64 "\n", pD3D12Enc->m_fenceValue);
    pD3D12Enc->m_inflightResourcesPool[current_pool_idx].encode_result = PIPE_VIDEO_FEEDBACK_METADATA_ENCODE_FLAG_FAILED;
    pD3D12Enc->m_spEncodedFrameMetadata[d3d12_video_encoder_metadata_current_index(pD3D12Enc)].encode_result = PIPE_VIDEO_FEEDBACK_METADATA_ENCODE_FLAG_FAILED;
+   // No queue signals the fence of this frame now. Signal it here, so that who waits for the frame
+   // gets the failure from get_feedback instead of waiting forever.
+   pD3D12Enc->m_spFence->Signal(pD3D12Enc->m_fenceValue);
    assert(false);
 }
 
