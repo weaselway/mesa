@@ -22,8 +22,6 @@ on a shared handle, and commits anyway. Chromium also rarely submits through
   `exported_writes`.
 - `d3d12_flush_cmdlist()`, through which every submission passes, waits for
   such a batch's fence before returning.
-- Wayland EGL on a `swrast_dmabuf` display (see 0002) also waits for the GPU
-  in `eglSwapBuffers` before it attaches the buffer.
 - The wait is skipped for buffers learned to be synced explicitly. A context
   collects the exported buffers it writes until it hands out a fence from
   `pipe_context::flush`, and the fence takes the list. If that fence is

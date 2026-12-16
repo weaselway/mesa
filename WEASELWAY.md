@@ -54,7 +54,7 @@ The list lives in [weaselway-build.sh](weaselway-build.sh).
 ## Release branches
 
 The weaselway image builds a `mesa-X.Y.Z-wsl` release branch, not `main`:
-`mesa-26.2.8-wsl` for nixpkgs' Mesa up to 26.2, `mesa-26.3.1-wsl` for 26.3.
+`mesa-26.2.8-wsl` for nixpkgs' Mesa up to 26.2, `mesa-26.3.2-wsl` for 26.3.
 `main` leads: every change ends up there, and
 [weaselway-sync.py](weaselway-sync.py) copies it to the release branches
 that [wsl-backports.json](wsl-backports.json) lists.

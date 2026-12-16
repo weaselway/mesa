@@ -1,6 +1,6 @@
 # 0002. Without a DRM node, d3d12 loads as a swrast target and still passes dma-bufs
 
-Status: Accepted
+Status: Superseded by 0022
 
 ## Context
 

@@ -1,6 +1,6 @@
 # 0005. Native fence fds are sync_files made by dxgdrm, or eventfds without it
 
-Status: Accepted
+Status: Accepted; the eventfd fallback and the relaxed `sync_valid_fd()` are superseded by 0022
 
 ## Context
 
