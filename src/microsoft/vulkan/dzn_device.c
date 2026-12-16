@@ -1298,14 +1298,11 @@ dzn_physical_device_create(struct vk_instance *instance,
    uint32_t num_sync_types = 0;
 #ifdef __linux__
    if (pdev->dxgdrm_fd >= 0) {
-      pdev->local_sync_type = dzn_sync_type;
-      pdev->local_sync_type.import_opaque_fd = NULL;
-      pdev->local_sync_type.export_opaque_fd = NULL;
-      pdev->local_binary_type = vk_sync_binary_get_type(&pdev->local_sync_type);
+      pdev->local_binary_type = vk_sync_binary_get_type(&dzn_sync_type);
       pdev->local_binary_type.sync.import_sync_file = NULL;
       pdev->local_binary_type.sync.export_sync_file = NULL;
       /* The first timeline type decides the timeline mode: native. */
-      pdev->sync_types[num_sync_types++] = &pdev->local_sync_type;
+      pdev->sync_types[num_sync_types++] = &dzn_sync_type;
       pdev->sync_types[num_sync_types++] = &pdev->local_binary_type.sync;
       pdev->sync_types[num_sync_types++] = &pdev->drm_syncobj_type;
    } else
@@ -2298,7 +2295,7 @@ dzn_sync_prepare_fd_import(struct vk_device *device, struct vk_sync *sync)
       container_of(device->physical, struct dzn_physical_device, vk);
 
    if (pdev->dxgdrm_fd < 0 ||
-       (sync->type != &pdev->local_sync_type &&
+       (sync->type != &dzn_sync_type &&
         sync->type != &pdev->local_binary_type.sync))
       return VK_SUCCESS;
 
@@ -2596,7 +2593,7 @@ dzn_queue_sync_wait(struct dzn_queue *queue, const struct vk_sync_wait *wait)
 #endif
 
    struct dzn_device *device = container_of(queue->vk.base.device, struct dzn_device, vk);
-   assert(wait->sync->type->init == dzn_sync_type.init);
+   assert(wait->sync->type == &dzn_sync_type);
    struct dzn_sync *sync = container_of(wait->sync, struct dzn_sync, vk);
    uint64_t value =
       (sync->vk.flags & VK_SYNC_IS_TIMELINE) ? wait->wait_value : 1;
@@ -2616,7 +2613,7 @@ dzn_queue_sync_signal(struct dzn_queue *queue, const struct vk_sync_signal *sign
       return VK_SUCCESS;
 
    struct dzn_device *device = container_of(queue->vk.base.device, struct dzn_device, vk);
-   assert(signal->sync->type->init == dzn_sync_type.init);
+   assert(signal->sync->type == &dzn_sync_type);
    struct dzn_sync *sync = container_of(signal->sync, struct dzn_sync, vk);
    uint64_t value =
       (sync->vk.flags & VK_SYNC_IS_TIMELINE) ? signal->signal_value : 1;
