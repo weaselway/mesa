@@ -2,18 +2,18 @@
 # SPDX-License-Identifier: MIT
 
 if host_machine.system() == 'linux'
-  libd3dkmt_priority = static_library(
-    'd3dkmt_priority',
+  libwsl_common = static_library(
+    'wsl_common',
     files('d3dkmt_priority.c', 'intel_dxva.c', 'wsl_dxgdrm.c', 'wsl_got.c', 'wsl_sandbox.c'),
     include_directories : [inc_include, inc_src],
     dependencies : [idep_mesautil, dep_dl, dep_libdrm],
     gnu_symbol_visibility : 'hidden',
   )
-  idep_d3dkmt_priority = declare_dependency(
-    link_with : libd3dkmt_priority,
+  idep_wsl_common = declare_dependency(
+    link_with : libwsl_common,
     dependencies : dep_libdrm,
     include_directories : include_directories('.'),
   )
 else
-  idep_d3dkmt_priority = declare_dependency(include_directories : include_directories('.'))
+  idep_wsl_common = declare_dependency(include_directories : include_directories('.'))
 endif
