@@ -983,6 +983,26 @@ invalid:
    return NULL;
 }
 
+#ifndef _WIN32
+/* Makes a GEM object on the dxgdrm node for a new shared handle of res. */
+static bool
+create_gem_handle(struct d3d12_screen *screen, struct d3d12_resource *res,
+                  uint32_t *gem_handle)
+{
+   HANDLE d3d_handle = nullptr;
+   screen->dev->CreateSharedHandle(d3d12_resource_resource(res), nullptr,
+                                   GENERIC_ALL, nullptr, &d3d_handle);
+   if (!d3d_handle)
+      return false;
+
+   int fd = (int)(intptr_t)d3d_handle;
+   int ret = drmPrimeFDToHandle(screen->dxgdrm_fd, fd, gem_handle);
+   /* The GEM object keeps the shared handle alive from here on. */
+   close(fd);
+   return ret == 0;
+}
+#endif
+
 static bool
 d3d12_resource_get_handle(struct pipe_screen *pscreen,
                           struct pipe_context *pcontext,
@@ -1004,6 +1024,7 @@ d3d12_resource_get_handle(struct pipe_screen *pscreen,
          res->bo->cache_format = PIPE_FORMAT_NONE;
       return true;
    case WINSYS_HANDLE_TYPE_FD: {
+#ifdef _WIN32
       HANDLE d3d_handle = nullptr;
 
       screen->dev->CreateSharedHandle(d3d12_resource_resource(res),
@@ -1013,6 +1034,26 @@ d3d12_resource_get_handle(struct pipe_screen *pscreen,
                                       &d3d_handle);
       if (!d3d_handle)
          return false;
+      handle->handle = d3d_handle;
+#else
+      /* Exports leave as a real dma-buf that wraps the shared handle (dxgdrm
+       * ADR 0021). Its reservation object is what implicit sync needs: a
+       * client on a compositor without linux-drm-syncobj-v1 (niri) puts its
+       * fence there with DMA_BUF_IOCTL_IMPORT_SYNC_FILE, and the compositor
+       * polls the dma-buf before sampling it. GStreamer's VA plugin also
+       * takes the memory size from lseek(SEEK_END), which fails on a shared
+       * handle. Our import unwraps it again. */
+      uint32_t gem_handle;
+      int fd = -1;
+      if (screen->dxgdrm_fd < 0 || !create_gem_handle(screen, res, &gem_handle))
+         return false;
+      drmPrimeHandleToFD(screen->dxgdrm_fd, gem_handle, DRM_CLOEXEC | DRM_RDWR, &fd);
+      /* The dma-buf holds its own reference to the object. */
+      drmCloseBufferHandle(screen->dxgdrm_fd, gem_handle);
+      if (fd < 0)
+         return false;
+      handle->handle = fd;
+#endif
 
       /* From here on another process can sample this resource without sharing a
        * queue with us and without any fence to wait on, so submissions writing
@@ -1020,35 +1061,6 @@ d3d12_resource_get_handle(struct pipe_screen *pscreen,
       if (res->bo)
          res->bo->exported = true;
 
-#ifdef _WIN32
-      handle->handle = d3d_handle;
-#else
-      int fd = (int)(intptr_t)d3d_handle;
-      /* Exports leave as a real dma-buf that wraps the shared handle (dxgdrm
-       * ADR 0021). Its reservation object is what implicit sync needs: a
-       * client on a compositor without linux-drm-syncobj-v1 (niri) puts its
-       * fence there with DMA_BUF_IOCTL_IMPORT_SYNC_FILE, and the compositor
-       * polls the dma-buf before sampling it. On a shared handle that ioctl
-       * fails, the fence is lost, and the compositor samples unfinished
-       * frames. GStreamer's VA plugin also takes the memory size from
-       * lseek(SEEK_END), which fails on a shared handle. Our import unwraps
-       * it again. If wrapping fails, the shared handle goes out as before. */
-      if (screen->dxgdrm_fd >= 0) {
-         uint32_t gem_handle;
-         int dmabuf_fd = -1;
-         if (drmPrimeFDToHandle(screen->dxgdrm_fd, fd, &gem_handle) == 0) {
-            drmPrimeHandleToFD(screen->dxgdrm_fd, gem_handle, DRM_CLOEXEC | DRM_RDWR,
-                               &dmabuf_fd);
-            /* The dma-buf holds its own reference to the object. */
-            drmCloseBufferHandle(screen->dxgdrm_fd, gem_handle);
-         }
-         if (dmabuf_fd >= 0) {
-            close(fd);
-            fd = dmabuf_fd;
-         }
-      }
-      handle->handle = fd;
-#endif
       /* The importer ignores both (see wsl-adr 0003), but VA passes them on as
        * the dma-buf pitch and offset, and EGL rejects a pitch of 0. Each fd is
        * the whole resource, so the plane starts at 0. */
@@ -1077,22 +1089,8 @@ d3d12_resource_get_handle(struct pipe_screen *pscreen,
          return false;
 
       if (!res->kms_handle) {
-         HANDLE d3d_handle = nullptr;
-
-         screen->dev->CreateSharedHandle(d3d12_resource_resource(res),
-                                         nullptr,
-                                         GENERIC_ALL,
-                                         nullptr,
-                                         &d3d_handle);
-         if (!d3d_handle)
-            return false;
-
-         int fd = (int)(intptr_t)d3d_handle;
-         uint32_t kms_handle = 0;
-         int ret = drmPrimeFDToHandle(screen->dxgdrm_fd, fd, &kms_handle);
-         /* The GEM object keeps the shared handle alive from here on. */
-         close(fd);
-         if (ret)
+         uint32_t kms_handle;
+         if (!create_gem_handle(screen, res, &kms_handle))
             return false;
 
          res->kms_handle = kms_handle;
