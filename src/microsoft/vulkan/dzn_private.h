@@ -262,8 +262,8 @@ struct dzn_physical_device {
    dev_t dxgdrm_render_devid;
    dev_t dxgdrm_primary_devid;
    /* With dxgdrm, exported semaphores and sync files are DRM syncobjs the
-    * compositor understands, so the dzn types must not export anything. */
-   struct vk_sync_type local_sync_type;
+    * compositor understands, so the binary type must not export sync files.
+    * dzn_sync_type exports nothing on Linux. */
    struct vk_sync_binary_type local_binary_type;
    struct vk_sync_type drm_syncobj_type;
 #endif
