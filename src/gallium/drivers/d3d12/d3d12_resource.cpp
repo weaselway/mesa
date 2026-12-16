@@ -335,25 +335,11 @@ init_texture(struct d3d12_screen *screen,
    if (templ->bind & (PIPE_BIND_SCANOUT | PIPE_BIND_LINEAR))
       desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
 #else
-   /* WSL: there is no display engine to scan out of. PIPE_BIND_SCANOUT exists to
-    * guarantee a layout KMS can read, and nothing in this session ever will --
-    * buffers reach the compositor as shared handles, and OpenSharedHandle
-    * recovers the true layout from GetDesc(), so tiling is invisible to it. The
-    * same reasoning that makes the modifier meaningless makes this flag so.
-    *
-    * Honouring it costs the allocation outright: D3D12 permits ROW_MAJOR only
-    * for buffers and cross-adapter textures, so CreateCommittedResource rejects
-    * every 2D texture that asks for it. That is the whole of GBM_BO_USE_SCANOUT,
-    * which is what gfx::BufferUsage::SCANOUT maps to -- Chromium's main path.
-    *
-    * PIPE_BIND_LINEAR is ignored for the same reason: no reader sees the raw
-    * bytes. Importers go through the shared handle, gbm_bo_map() copies through
-    * a staging buffer, and mmap() of the dma-buf fails with ENODEV. Callers ask
-    * for LINEAR because dxgdrm's planes list only that modifier: KWin for its
-    * cursor plane, Firefox's layer compositor for its HDR surfaces. Refusing it
-    * only fails their allocation. Revisit this if dxgdrm ever maps the pixel
-    * memory directly.
-    */
+   /* WSL ignores SCANOUT and LINEAR: D3D12 allows ROW_MAJOR only for buffers
+    * and cross-adapter textures, so honouring them would fail every 2D
+    * allocation (GBM_BO_USE_SCANOUT, KWin's cursor, Firefox HDR surfaces).
+    * No reader sees the raw bytes: importers open the shared handle and
+    * gbm_bo_map() copies. Revisit if dxgdrm ever maps the pixel memory. */
 #endif
 
    /* Only private textures; anything that may be shared, scanned out or
@@ -1267,21 +1253,9 @@ d3d12_resource_get_param(struct pipe_screen *pscreen,
       return true;
 
    case PIPE_RESOURCE_PARAM_STRIDE:
-      /* strides[] above describes a *staging* buffer: d3d12_resource_get_planes_info()
-       * pads the pitch to D3D12_TEXTURE_DATA_PITCH_ALIGNMENT (256) because that is
-       * what CopyTextureRegion() requires. That padding is not part of the texture's
-       * own layout, so it must not escape as the stride of an exported dma-buf --
-       * the importer then lays its rows out at the padded pitch while the shared
-       * resource has no such padding, which shears every row by a few pixels.
-       *
-       * Report the natural row stride instead, as other drivers do for an
-       * implicit-modifier dma-buf. Note the two values agree whenever
-       * width * blocksize is already 256-aligned, which is why only some window
-       * sizes were corrupted (at 4 bytes/pixel, those with width % 64 != 0).
-       *
-       * The transfer path is unaffected: it reads strides[] directly rather than
-       * going through resource_get_param().
-       */
+      /* strides[] is the pitch of a staging buffer, padded to 256 for
+       * CopyTextureRegion(). An exported dma-buf has the natural row stride;
+       * the padded one sheared rows at widths not a multiple of 64. */
       *value = util_format_get_stride(planes[res->plane_slice]->format,
                                       util_format_get_plane_width(res->base.b.format,
                                                                   res->plane_slice,

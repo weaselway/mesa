@@ -183,43 +183,16 @@ d3d12_flush_cmdlist(struct d3d12_context *ctx)
 
    d3d12_end_batch(ctx, batch);
 
-   /* A dma-buf normally carries implicit fences, so a producer may hand a buffer
-    * to a compositor as soon as the frame is submitted -- the importer's own
-    * rendering waits on them. Our dma-buf wraps a D3D12 shared handle, and we
-    * attach no fence to it (d3d12_resource_get_handle). The compositor runs on
-    * a separate device and queue, so nothing downstream can know when this
-    * submission lands.
-    *
-    * Blocking here is what holds the frame back for a client that cannot say
-    * "wait for this" any other way -- which is most of them, since the usual
-    * channel is the dma-buf's own implicit fence, and we attach none.
-    *
-    * A client that asks for a fence does not need it. With the dxgdrm node
-    * present, d3d12 fences export as real sync_files. Chromium hands its
-    * acquire fence over linux-drm-syncobj-v1 where the compositor offers it
-    * (mutter), and otherwise puts it into the dma-buf with
-    * DMA_BUF_IOCTL_IMPORT_SYNC_FILE (niri), which works because the export is
-    * a real dma-buf. Either way the compositor waits on the fence itself and
-    * stalling here buys nothing but latency. The signal is learned per bo: the exported
-    * bos a context writes are collected until it hands out a fence (see
-    * d3d12_flush()), and exporting that fence as a sync_file marks them
-    * explicit_sync. Later writes to them skip the stall. So the first frame
-    * on each buffer still stalls, and buffers whose fences are never exported
-    * keep stalling.
+   /* d3d12 attaches no fence to the dma-bufs it exports, so a batch that
+    * writes one is waited out here, unless the client exports its fences as
+    * sync_files (explicit_sync, learned per bo in d3d12_flush()). Every
+    * submission passes through here, pipe_context::flush does not
+    * (wsl-adr 0004).
     *
     * shortcut: a bo written by the same context between the same two fences
     * as an explicitly synced one is learned as explicit too. Knowing which
     * buffer the fence went with needs the Wayland protocol traffic, which Mesa
     * does not see; revisit if such a mix shows up.
-    *
-    * This has to sit here rather than in d3d12_flush(): pipe_context::flush is
-    * only one of the ways a command list reaches the queue, and measurement
-    * showed Chromium's rendering almost never taking it (1 call against 6
-    * exported buffers over a 45s session). Every submission path funnels
-    * through here.
-    *
-    * Batches that only read exported resources -- a compositor sampling its
-    * clients -- do not pay for this.
     */
    bool stall = false;
    util_dynarray_foreach(&batch->exported_writes, struct d3d12_bo *, pbo) {
