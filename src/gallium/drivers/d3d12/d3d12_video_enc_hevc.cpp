@@ -1638,6 +1638,7 @@ d3d12_video_encoder_build_codec_headers_hevc(struct d3d12_video_encoder *pD3D12E
                                                                         static_cast<uint8_t>(currentPicParams.pHEVCPicData->slice_pic_parameter_set_id),
                                                                         *codecConfigDesc.pHEVCConfig,
                                                                         *currentPicParams.pHEVCPicData,
+                                                                        (pD3D12Enc->driver_workarounds & d3d12_video_encoder_driver_workaround_intel_legacy_encode) != 0,
                                                                         pD3D12Enc->m_StagingHeadersBuffer,
                                                                         pD3D12Enc->m_StagingHeadersBuffer.begin(),
                                                                         writtenPPSBytesCount);
