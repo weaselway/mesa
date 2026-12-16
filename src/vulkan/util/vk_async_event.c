@@ -31,6 +31,7 @@
 
 #ifndef _WIN32
 #include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <sys/eventfd.h>
 #include <unistd.h>
@@ -48,6 +49,12 @@ vk_async_event_create(HANDLE *event_out)
       return VK_ERROR_OUT_OF_HOST_MEMORY;
 #else
    int event = eventfd(0, EFD_CLOEXEC);
+   /* D3D12 on WSL reads the event HANDLE 0 as NULL and never signals it,
+    * so keep the eventfd off fd 0 (closed stdin). */
+   if (event == 0) {
+      event = fcntl(0, F_DUPFD_CLOEXEC, 1);
+      close(0);
+   }
    if (event < 0)
       return VK_ERROR_OUT_OF_HOST_MEMORY;
 #endif
