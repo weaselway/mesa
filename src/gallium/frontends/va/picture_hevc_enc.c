@@ -624,6 +624,38 @@ static unsigned st_ref_pic_set(unsigned index,
    return num_pic_total_curr;
 }
 
+static void keepDpbPicture(vlVaContext *context, int32_t poc)
+{
+   for (unsigned i = 0; i < context->desc.h265enc.dpb_size; i++) {
+      struct pipe_h265_enc_dpb_entry *dpb = &context->desc.h265enc.dpb[i];
+      if (dpb->id && (int32_t)dpb->pic_order_cnt == poc)
+         dpb->evict = false;
+   }
+}
+
+/* Applications should list the whole DPB in reference_frames. FFmpeg lists the references
+ * of the current picture only, the pictures it keeps for later are in its slice header. */
+static void keepRefPicSetInDpb(vlVaContext *context, const struct pipe_h265_st_ref_pic_set *rps)
+{
+   int32_t poc;
+
+   /* shortcut: sets predicted from another set are not read, compute their
+    * delta_poc values when an application sends such sets */
+   if (rps->inter_ref_pic_set_prediction_flag)
+      return;
+
+   poc = context->desc.h265enc.pic_order_cnt;
+   for (unsigned i = 0; i < rps->num_negative_pics && i < PIPE_H265_MAX_DPB_SIZE; i++) {
+      poc -= rps->delta_poc_s0_minus1[i] + 1;
+      keepDpbPicture(context, poc);
+   }
+   poc = context->desc.h265enc.pic_order_cnt;
+   for (unsigned i = 0; i < rps->num_positive_pics && i < PIPE_H265_MAX_DPB_SIZE; i++) {
+      poc += rps->delta_poc_s1_minus1[i] + 1;
+      keepDpbPicture(context, poc);
+   }
+}
+
 static void parseEncSliceParamsH265(vlVaContext *context,
                                     struct vl_rbsp *rbsp,
                                     unsigned nal_unit_type,
@@ -666,6 +698,9 @@ static void parseEncSliceParamsH265(vlVaContext *context,
       }
       else if (seq->num_short_term_ref_pic_sets > 1)
          slice->short_term_ref_pic_set_idx = vl_rbsp_u(rbsp, util_logbase2_ceil(seq->num_short_term_ref_pic_sets));
+      keepRefPicSetInDpb(context, &seq->st_ref_pic_set[slice->short_term_ref_pic_set_sps_flag ?
+                                                       slice->short_term_ref_pic_set_idx :
+                                                       seq->num_short_term_ref_pic_sets]);
       if (seq->long_term_ref_pics_present_flag) {
          slice->num_long_term_sps = 0;
          if (seq->num_long_term_ref_pics_sps > 0)
