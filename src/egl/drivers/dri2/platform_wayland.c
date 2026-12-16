@@ -872,7 +872,7 @@ dri2_wl_create_window_surface(struct _egl_display *disp, struct _egl_config *con
    dri2_surf->wl_win = window;
    dri2_surf->wl_win->driver_private = dri2_surf;
    dri2_surf->wl_win->destroy_window_callback = destroy_window_callback;
-   if (!dri2_dpy->swrast_not_kms || dri2_dpy->swrast_dmabuf)
+   if (!dri2_dpy->swrast_not_kms)
       dri2_surf->wl_win->resize_callback = resize_callback;
 
    if (!dri2_create_drawable(dri2_dpy, config, dri2_surf, dri2_surf))
@@ -1920,13 +1920,6 @@ dri2_wl_swap_buffers(struct _egl_display *disp, struct _egl_surface *draw,
     *     and glthread causes troubles (see #7624 and #8136)
     */
    dri2_flush_drawable_for_swapbuffers(disp, draw);
-
-   /* The buffer we are about to attach carries no implicit fence, so submitting
-    * the frame is not enough -- the compositor would sample it mid-draw. Block
-    * until the GPU is actually done with it. */
-   if (dri2_dpy->swrast_dmabuf)
-      dri_finish_drawable(dri2_surf->dri_drawable);
-
    dri_invalidate_drawable(dri2_surf->dri_drawable);
 
    if (dri2_surf->throttle_callback && throttle(dri2_dpy, dri2_surf) == -1)
@@ -2755,13 +2748,6 @@ dri2_initialize_wayland_drm_extensions(struct dri2_egl_display *dri2_dpy)
    /* We couldn't retrieve a render node from the dma-buf feedback (or the
     * feedback was not advertised at all), so we must fallback to wl_drm. */
    if (dri2_dpy->fd_render_gpu == -1) {
-      /* Unless there is no render node to be had at all: on WSL the GPU is
-       * reached through dxcore, so the compositor's main_device names nothing
-       * we can open. The dma-buf formats from the feedback are still good, and
-       * the driver is loaded as a swrast target instead. */
-      if (dri2_dpy->wl_dmabuf)
-         return true;
-
       /* wl_drm not advertised by compositor, so can't continue */
       if (dri2_dpy->wl_drm_name == 0)
          return false;
@@ -2820,16 +2806,6 @@ dri2_initialize_wayland_drm(struct _egl_display *disp)
 
    if (!dri2_initialize_wayland_drm_extensions(dri2_dpy))
       goto cleanup;
-
-   /* No DRM node anywhere, but the compositor speaks dma-buf: the driver has
-    * to come up as a swrast target (that is how d3d12 is reached through
-    * dxcore) while buffers still travel as dma-bufs. Skip all the fd-based
-    * device and driver probing below, which has nothing to work with. */
-   if (dri2_dpy->fd_render_gpu == -1 && dri2_dpy->wl_dmabuf) {
-      dri2_dpy->driver_name = strdup(disp->Options.Zink ? "zink" : "swrast");
-      dri2_dpy->swrast_dmabuf = true;
-      goto got_driver_name;
-   }
 
    if (drmGetDevice2(dri2_dpy->fd_render_gpu, 0, &render_dev) != 0)
       goto cleanup;
@@ -2902,7 +2878,6 @@ dri2_initialize_wayland_drm(struct _egl_display *disp)
       goto cleanup;
    }
 
-got_driver_name:
    dri2_detect_swrast_kopper(disp);
 
    dri2_dpy->loader_funcs = dri2_dpy->kopper ? &kopper_loader_funcs
@@ -2911,23 +2886,12 @@ got_driver_name:
    if (!dri2_create_screen(disp))
       goto cleanup;
 
-   if (!dri2_setup_device(disp, dri2_dpy->fd_render_gpu == -1)) {
+   if (!dri2_setup_device(disp, false)) {
       _eglError(EGL_NOT_INITIALIZED, "DRI2: failed to setup EGLDevice");
       goto cleanup;
    }
 
    dri2_setup_screen(disp);
-
-   /* Without a DRM node this path is only viable if the driver really can hand
-    * out dma-bufs; the drawables are wired to the image loader and there is no
-    * shm fallback left within this display. Fail so that eglInitialize retries
-    * with software rendering, which is what a driver like that wants anyway. */
-   if (dri2_dpy->fd_render_gpu == -1 &&
-       (!dri2_dpy->has_dmabuf_import || !dri2_dpy->has_dmabuf_export)) {
-      _eglLog(_EGL_WARNING,
-              "wayland-egl: no render node and driver cannot export dma-bufs");
-      goto cleanup;
-   }
 
    dri2_wl_setup_swap_interval(disp);
 
