@@ -270,52 +270,79 @@ d3d12_video_encoder_references_manager_hevc::begin_frame(const d3d12_video_encod
                                                       ref_list0_count,
                                                       ref_list1_count);
 
+   const bool isBFrame =
+      d3d12_video_encoder_convert_frame_type_hevc(hevcPic->picture_type) == D3D12_VIDEO_ENCODER_FRAME_TYPE_HEVC_B_FRAME;
+   // Whether the dpb entry is referenced by any entry in the L0 or L1 lists
+   auto is_used = [&](uint8_t i) {
+      auto endItL0 = hevcPic->ref_list0 + ref_list0_count;
+      auto endItL1 = hevcPic->ref_list1 + ref_list1_count;
+      return (std::find(hevcPic->ref_list0, endItL0, i) != endItL0) ||
+             (isBFrame && (std::find(hevcPic->ref_list1, endItL1, i) != endItL1));
+   };
+
+   // The dpb entries passed to the driver, in the order of the descriptors, and the descriptor of each dpb entry
+   uint8_t slots[PIPE_H265_MAX_DPB_SIZE];
+   uint8_t descriptors[PIPE_H265_MAX_DPB_SIZE];
+   uint8_t num_slots = 0;
+   memset(descriptors, PIPE_H2645_LIST_REF_INVALID_ENTRY, sizeof(descriptors));
+   if (m_fIntelLegacyEncode) {
+      // Intel drivers on the legacy path write the slice header, with a reference picture set made of all the
+      // descriptors. The encode fails unless the references of the current picture come first, and writes no
+      // bytes when the current picture is listed. Of the other pictures, pass those the application keeps for
+      // later pictures only: evicted entries keep their buffer and picture order count, and the frontend evicts
+      // an entry one picture late. More entries make the reference picture set larger than the SPS allows, and
+      // decoders then output pictures in the wrong order.
+      for (uint8_t i = 0; i < hevcPic->dpb_size; i++)
+         if (is_used(i))
+            slots[num_slots++] = i;
+      for (uint8_t i = 0; i < hevcPic->dpb_size; i++)
+         if (!is_used(i) && (i != hevcPic->dpb_curr_pic) && hevcPic->dpb[i].id && !hevcPic->dpb[i].evict)
+            slots[num_slots++] = i;
+   } else {
+      for (uint8_t i = 0; i < hevcPic->dpb_size; i++)
+         slots[num_slots++] = i;
+   }
+
    m_curFrameState.ReferenceFramesReconPictureDescriptorsCount =
       static_cast<uint32_t>(m_CurrentFrameReferencesData.pReferenceFramesReconPictureDescriptors.size());
-   m_CurrentFrameReferencesData.pReferenceFramesReconPictureDescriptors.resize(hevcPic->dpb_size);
-   m_CurrentFrameReferencesData.ReferenceTextures.pResources.resize(hevcPic->dpb_size);
-   m_CurrentFrameReferencesData.ReferenceTextures.pSubresources.resize(hevcPic->dpb_size);
-   m_CurrentFrameReferencesData.ReconstructedPicTexture = { NULL, 0u };
-   for (uint8_t i = 0; i < hevcPic->dpb_size; i++) {
+   m_CurrentFrameReferencesData.pReferenceFramesReconPictureDescriptors.resize(num_slots);
+   m_CurrentFrameReferencesData.ReferenceTextures.pResources.resize(num_slots);
+   m_CurrentFrameReferencesData.ReferenceTextures.pSubresources.resize(num_slots);
+   for (uint8_t n = 0; n < num_slots; n++) {
+      uint8_t i = slots[n];
+      descriptors[i] = n;
+
       //
       // Set entry DPB members
       //
 
-      m_CurrentFrameReferencesData.pReferenceFramesReconPictureDescriptors[i].IsLongTermReference =
+      m_CurrentFrameReferencesData.pReferenceFramesReconPictureDescriptors[n].IsLongTermReference =
          hevcPic->dpb[i].is_ltr;
-      m_CurrentFrameReferencesData.pReferenceFramesReconPictureDescriptors[i].PictureOrderCountNumber =
+      m_CurrentFrameReferencesData.pReferenceFramesReconPictureDescriptors[n].PictureOrderCountNumber =
          hevcPic->dpb[i].pic_order_cnt;
       // mirror indices between DPB entries and allocation arrays
-      m_CurrentFrameReferencesData.pReferenceFramesReconPictureDescriptors[i].ReconstructedPictureResourceIndex = i;
-      m_CurrentFrameReferencesData.pReferenceFramesReconPictureDescriptors[i].TemporalLayerIndex =
+      m_CurrentFrameReferencesData.pReferenceFramesReconPictureDescriptors[n].ReconstructedPictureResourceIndex = n;
+      m_CurrentFrameReferencesData.pReferenceFramesReconPictureDescriptors[n].TemporalLayerIndex =
          hevcPic->dpb[i].temporal_id;
-
-      // Check if this i-th dpb descriptor entry is referenced by any entry in L0 or L1 lists
-      // and set IsRefUsedByCurrentPic accordingly
-      auto endItL0 = hevcPic->ref_list0 + ref_list0_count;
-      bool bReferencesFromL0 = std::find(hevcPic->ref_list0, endItL0, i) != endItL0;
-      bool bReferencesFromL1 = false;
-      if (d3d12_video_encoder_convert_frame_type_hevc(hevcPic->picture_type) == D3D12_VIDEO_ENCODER_FRAME_TYPE_HEVC_B_FRAME) {
-         auto endItL1 = hevcPic->ref_list1 + ref_list1_count;
-         bReferencesFromL1 = std::find(hevcPic->ref_list1, endItL1, i) != endItL1;
-      }
-      m_CurrentFrameReferencesData.pReferenceFramesReconPictureDescriptors[i].IsRefUsedByCurrentPic =
-         bReferencesFromL0 || bReferencesFromL1;
+      m_CurrentFrameReferencesData.pReferenceFramesReconPictureDescriptors[n].IsRefUsedByCurrentPic = is_used(i);
 
       //
       // Set texture allocations
       //
 
       struct d3d12_video_buffer *vidbuf = (struct d3d12_video_buffer *) hevcPic->dpb[i].buffer;
-      m_CurrentFrameReferencesData.ReferenceTextures.pResources[i] = d3d12_resource_resource(vidbuf->texture);
-      m_CurrentFrameReferencesData.ReferenceTextures.pSubresources[i] = vidbuf->idx_texarray_slots;
+      m_CurrentFrameReferencesData.ReferenceTextures.pResources[n] = d3d12_resource_resource(vidbuf->texture);
+      m_CurrentFrameReferencesData.ReferenceTextures.pSubresources[n] = vidbuf->idx_texarray_slots;
+   }
 
-      if (hevcPic->dpb[i].pic_order_cnt == hevcPic->pic_order_cnt) {
-         m_CurrentFrameReferencesData.ReconstructedPicTexture.pReconstructedPicture =
-            m_CurrentFrameReferencesData.ReferenceTextures.pResources[i];
-         m_CurrentFrameReferencesData.ReconstructedPicTexture.ReconstructedPictureSubresource =
-            m_CurrentFrameReferencesData.ReferenceTextures.pSubresources[i];
-      }
+   // Do not search by picture order count: evicted entries keep theirs, and the count repeats after an IDR picture
+   m_CurrentFrameReferencesData.ReconstructedPicTexture = { NULL, 0u };
+   if (hevcPic->dpb_curr_pic < hevcPic->dpb_size) {
+      struct d3d12_video_buffer *vidbuf = (struct d3d12_video_buffer *) hevcPic->dpb[hevcPic->dpb_curr_pic].buffer;
+      m_CurrentFrameReferencesData.ReconstructedPicTexture.pReconstructedPicture =
+         d3d12_resource_resource(vidbuf->texture);
+      m_CurrentFrameReferencesData.ReconstructedPicTexture.ReconstructedPictureSubresource =
+         vidbuf->idx_texarray_slots;
    }
 
    ///
@@ -353,7 +380,7 @@ d3d12_video_encoder_references_manager_hevc::begin_frame(const d3d12_video_encod
       m_curFrameState.List0ReferenceFramesCount = ref_list0_count;
       m_CurrentFrameReferencesData.pList0ReferenceFrames.resize(m_curFrameState.List0ReferenceFramesCount);
       for (unsigned i = 0; i < m_curFrameState.List0ReferenceFramesCount; i++)
-         m_CurrentFrameReferencesData.pList0ReferenceFrames[i] = hevcPic->ref_list0[i];
+         m_CurrentFrameReferencesData.pList0ReferenceFrames[i] = descriptors[hevcPic->ref_list0[i]];
       m_curFrameState.pList0ReferenceFrames = m_CurrentFrameReferencesData.pList0ReferenceFrames.data();
 
       // Deep Copy L0 ref modification list
@@ -373,7 +400,7 @@ d3d12_video_encoder_references_manager_hevc::begin_frame(const d3d12_video_encod
       m_curFrameState.List1ReferenceFramesCount = ref_list1_count;
       m_CurrentFrameReferencesData.pList1ReferenceFrames.resize(m_curFrameState.List1ReferenceFramesCount);
       for (unsigned i = 0; i < m_curFrameState.List1ReferenceFramesCount; i++)
-         m_CurrentFrameReferencesData.pList1ReferenceFrames[i] = hevcPic->ref_list1[i];
+         m_CurrentFrameReferencesData.pList1ReferenceFrames[i] = descriptors[hevcPic->ref_list1[i]];
       m_curFrameState.pList1ReferenceFrames = m_CurrentFrameReferencesData.pList1ReferenceFrames.data();
 
       // Deep Copy L1 ref modification list
