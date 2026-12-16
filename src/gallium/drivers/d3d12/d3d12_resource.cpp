@@ -332,7 +332,8 @@ init_texture(struct d3d12_screen *screen,
    }
 
 #if defined(_WIN32) || defined(_GAMING_XBOX)
-   const unsigned row_major_binds = PIPE_BIND_SCANOUT | PIPE_BIND_LINEAR;
+   if (templ->bind & (PIPE_BIND_SCANOUT | PIPE_BIND_LINEAR))
+      desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
 #else
    /* WSL: there is no display engine to scan out of. PIPE_BIND_SCANOUT exists to
     * guarantee a layout KMS can read, and nothing in this session ever will --
@@ -345,25 +346,15 @@ init_texture(struct d3d12_screen *screen,
     * every 2D texture that asks for it. That is the whole of GBM_BO_USE_SCANOUT,
     * which is what gfx::BufferUsage::SCANOUT maps to -- Chromium's main path.
     *
-    * PIPE_BIND_LINEAR keeps its meaning. That one is a genuine request for a
-    * CPU-readable layout, which a shared handle cannot serve anyway, and failing
-    * the allocation beats handing back a buffer that lies about its layout.
+    * PIPE_BIND_LINEAR is ignored for the same reason: no reader sees the raw
+    * bytes. Importers go through the shared handle, gbm_bo_map() copies through
+    * a staging buffer, and mmap() of the dma-buf fails with ENODEV. Callers ask
+    * for LINEAR because dxgdrm's planes list only that modifier: KWin for its
+    * cursor plane, Firefox's layer compositor for its HDR surfaces. Refusing it
+    * only fails their allocation. Revisit this if dxgdrm ever maps the pixel
+    * memory directly.
     */
-   unsigned row_major_binds = PIPE_BIND_LINEAR;
-
-   /* On the dxgdrm KMS node a scanout buffer is only ever a framebuffer of the
-    * virtual display, and what reads it is the presenter, through the shared
-    * handle like every other importer -- so "linear" means nothing there
-    * either. It has to be accepted rather than refused: KWin assumes a cursor
-    * plane without IN_FORMATS takes only DRM_FORMAT_MOD_LINEAR, asks gbm for
-    * GBM_BO_USE_LINEAR, and on failure quietly draws the cursor into the frame
-    * instead of using the plane. */
-   if (screen->dxgdrm_is_kms && (templ->bind & PIPE_BIND_SCANOUT))
-      row_major_binds = 0;
 #endif
-
-   if (templ->bind & row_major_binds)
-      desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
 
    /* Only private textures; anything that may be shared, scanned out or
     * used by video keeps getting its own resource. */
