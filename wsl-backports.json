@@ -168,6 +168,51 @@
       "sha": "9a4b35acaa591fec3ecd4ac31005d3a659af0f9a",
       "subject": "dzn: Extract dzn_cmd_buffer_set_render_targets() helper",
       "why": "prerequisite of the dzn logic op commits (set_render_targets helper)"
+    },
+    {
+      "sha": "4417725ad760e40e0d75a04271bb05300fa5c59a",
+      "subject": "dzn: Trim trailing unused render targets from graphics state",
+      "replaces": "dzn: drop trailing unused color attachments from the PSO"
+    },
+    {
+      "sha": "a0ec436d5a9b7cd9406e8323c8b205f197bcb9c4",
+      "subject": "dzn: Require attachment support for input attachment image usage",
+      "replaces": "dzn: require attachment support for input attachment usage"
+    },
+    {
+      "sha": "88e5ab4a2fdd86c22beef79175b62f482fdb16d9",
+      "subject": "dzn: Clamp array slice range on 3D texture barriers",
+      "replaces": "dzn: keep barriers on 3D images to their one subresource"
+    },
+    {
+      "sha": "d8d62db0f3fa1beadce634d09c058eaefa7ff814",
+      "subject": "d3d12: use non-comparison filter for handle_without_shadow",
+      "replaces": "d3d12: use a non-comparison sampler for shader-side shadow compares"
+    },
+    {
+      "sha": "3966d8d2defa758e1af68092dfd12931d89c3bf2",
+      "subject": "dzn: Fix multisample resolve into 3D images",
+      "replaces": "dzn: fix resolves into a slice of a 3D image"
+    },
+    {
+      "sha": "8a07c576c47b12825b0c3f13d6fdd67a0f97a162",
+      "subject": "dzn: Disable depth/stencil tests when attachment lacks that aspect",
+      "replaces": "dzn: check attachment formats of legacy render passes in depth-stencil state"
+    },
+    {
+      "sha": "840b5af0064b78f7df8e242fc8c9e3cd2b18ad72",
+      "subject": "d3d12: Use D3D12_BLEND_ALPHA_FACTOR when OPTIONS13 is supported",
+      "replaces": "d3d12: use D3D12_BLEND_ALPHA_FACTOR for constant alpha"
+    },
+    {
+      "sha": "df98a9bde5709182d453e9728cfb871df3ce9d4b",
+      "subject": "d3d12: Fix fallback constant alpha blend factor selection",
+      "replaces": "d3d12: fix blend constant when the alpha channel uses a constant"
+    },
+    {
+      "sha": "7e5f6fe8bfe5cee7ff521188ef4fce5a52a043f5",
+      "subject": "d3d12: Set ctx->has_commands on QBO availability WriteBufferImmediate",
+      "replaces": "d3d12: reference the query buffer when writing availability"
     }
   ],
   "skip": []
