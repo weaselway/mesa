@@ -29,9 +29,8 @@ device. A page flip carries no fence. KWin assumes a cursor plane without
   `DRM_FORMAT_MOD_LINEAR` with the default layout. aquamarine allocates its
   cursor buffers with the cursor plane's modifiers. Elsewhere the hook stays
   unset, since its presence counts as support for modifiers in general.
-- On that node, `PIPE_BIND_SCANOUT` with `PIPE_BIND_LINEAR` is accepted with
-  the default layout. Only the presenter reads the buffer, through the shared
-  handle.
+- `GBM_BO_USE_LINEAR` gets the default layout, as on every node (see 0003).
+  Only the presenter reads the buffer, through the shared handle.
 - Writes to a buffer with a GEM handle are always waited out on flush, also
   for a client that exports sync_files (see 0004).
 
@@ -42,5 +41,4 @@ device. A page flip carries no fence. KWin assumes a cursor plane without
 - Compositors create their framebuffers with an explicit `LINEAR` modifier.
 - The compositor's GPU work and its page flip are serialized by a CPU wait
   per frame.
-- A buffer requested as linear on the KMS node is not linear. Nothing on the
-  node can tell.
+- A buffer requested as linear is not linear. Nothing that reads it can tell.

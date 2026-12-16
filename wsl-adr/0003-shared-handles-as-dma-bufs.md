@@ -19,8 +19,13 @@ became exactly that request.
   as `~0`, and the importer ignores stride and offset.
 - `PIPE_BIND_SCANOUT` does not select a row-major layout on Linux. There is no
   display engine to read the buffer, and the importer does not see the tiling.
-- `PIPE_BIND_LINEAR` keeps its meaning and still fails for 2D textures. A
-  buffer that claims to be linear and is not would be worse.
+- `PIPE_BIND_LINEAR` does not select a row-major layout on Linux either. No
+  reader sees the raw bytes: importers open the shared handle,
+  `gbm_bo_map()` copies through a staging buffer, and `mmap()` on the dma-buf
+  fails with `ENODEV`. Callers ask for LINEAR because dxgdrm's planes list
+  only that modifier (KWin's cursor, Firefox's HDR layer compositor), and
+  refusing it only failed their allocation. Earlier this flag kept its
+  meaning and failed for 2D textures.
 - `PIPE_RESOURCE_PARAM_STRIDE` reports the natural row stride, not the
   256-byte aligned pitch of the staging layout. The padded value sheared every
   row at widths that are not a multiple of 64 pixels.
@@ -32,7 +37,9 @@ became exactly that request.
 - dzn's WSI images are real dma-bufs from dxgdrm that wrap a shared handle
   (0013). The d3d12 importer asks dxgdrm for the handle first, so it takes
   both kinds. d3d12's own exports are still plain shared handles.
-- Chromium's scanout buffers allocate.
+- Chromium's scanout buffers and Firefox's linear buffers allocate.
+- If dxgdrm ever maps the pixel memory of these buffers directly, LINEAR has
+  to mean row-major again.
 - A texture created without `PIPE_BIND_SHARED` cannot be exported, because
   `CreateSharedHandle` fails for it. `eglExportDMABUFImageMESA` reports this
   as `EGL_BAD_ALLOC`. It used to return success without setting the fds, and
