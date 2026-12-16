@@ -35,6 +35,7 @@ module in dxgdrm's `docs/adr`. They are referred to as "weaselway NNNN" and
 | [0018](0018-vendor-driver-libraries-stay-loaded.md) | dzn keeps the vendor driver's libraries loaded | Accepted |
 | [0019](0019-provoking-vertex-through-attribute-at-vertex.md) | dzn reads flat inputs at the last vertex through attributeAtVertex | Accepted |
 | [0020](0020-logic-ops-through-integer-views.md) | dzn applies logic ops through integer render target views | Accepted |
+| [0021](0021-unlocks-stay-in-the-process-for-intel-video.md) | Unlocks stay in the process when Intel's video driver runs | Accepted |
 
 ## Known risks
 
@@ -47,6 +48,10 @@ Found while writing these records, details in the linked files:
 - A buffer written between the same two fences as one the client syncs
   explicitly is assumed to be synced explicitly too, and can tear if it is not
   ([0004](0004-exported-writes-waited-out-on-the-cpu.md)).
+- In a process that decodes video on Intel, every locked allocation stays
+  mapped until it is destroyed. A process that locks many large allocations
+  once could fill the window these mappings come from
+  ([0021](0021-unlocks-stay-in-the-process-for-intel-video.md)).
 - A d3d12 buffer handed to anything other than d3d12 cannot be used, because
   it is a shared handle, not a dma-buf
   ([0003](0003-shared-handles-as-dma-bufs.md)).
