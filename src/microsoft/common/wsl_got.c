@@ -117,7 +117,9 @@ find_relro(struct dl_phdr_info *info, size_t size, void *data)
    return 1;
 }
 
-bool
+/* Whether the slot lies in the library's RELRO segment, which the loader
+ * made read-only after relocation. */
+static bool
 wsl_got_is_relro(const struct link_map *lm, void **slot)
 {
    struct relro relro = {.base = lm->l_addr};

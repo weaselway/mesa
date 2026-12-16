@@ -149,11 +149,6 @@ install(void)
       return;
    }
 
-   if (wsl_got_is_relro(lm, create_slot) || wsl_got_is_relro(lm, destroy_slot)) {
-      mesa_logw("d3dkmt: GOT of libd3d12core.so is read-only, priorities disabled");
-      return;
-   }
-
    set_priority = (set_priority_fn)dlsym(core, "D3DKMTSetContextSchedulingPriority");
    real_create = (create_context_fn)resolve(core, lm, *create_slot, "D3DKMTCreateContextVirtual");
    real_destroy = (destroy_context_fn)resolve(core, lm, *destroy_slot, "D3DKMTDestroyContext");
@@ -168,8 +163,10 @@ install(void)
       return;
    }
 
-   __atomic_store_n(destroy_slot, (void *)hook_destroy_context, __ATOMIC_RELEASE);
-   __atomic_store_n(create_slot, (void *)hook_create_context, __ATOMIC_RELEASE);
+   /* Destroy first: it passes contexts it does not know through. */
+   if (!wsl_got_store(lm, destroy_slot, (void *)hook_destroy_context) ||
+       !wsl_got_store(lm, create_slot, (void *)hook_create_context))
+      mesa_logw("d3dkmt: cannot write the GOT of libd3d12core.so, priorities disabled");
 }
 
 void

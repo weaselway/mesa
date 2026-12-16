@@ -16,11 +16,6 @@ extern "C" {
 /* GOT slot through which the library calls the function name, or NULL. */
 void **wsl_got_find_slot(const struct link_map *lm, const char *name);
 
-/* Whether the slot lies in the library's RELRO segment, which the loader
- * made read-only after relocation.
- */
-bool wsl_got_is_relro(const struct link_map *lm, void **slot);
-
 /* Stores value in the slot, making a RELRO slot writable for the store. */
 bool wsl_got_store(const struct link_map *lm, void **slot, void *value);
 
