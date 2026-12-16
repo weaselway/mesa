@@ -839,13 +839,6 @@ dri2_create_screen(_EGLDisplay *disp)
    if (dri2_dpy->fd_render_gpu == dri2_dpy->fd_display_gpu)
       dri2_dpy->dri_screen_display_gpu = dri2_dpy->dri_screen_render_gpu;
 
-#ifdef HAVE_LIBDRM
-   /* Lets the software device report the dxgdrm node, see egldevice.c. */
-   struct pipe_screen *pscreen = dri_get_pipe_screen(dri2_dpy->dri_screen_render_gpu);
-   if (!strncmp(pscreen->get_name(pscreen), "D3D12", 5))
-      _eglNoteD3D12Screen();
-#endif
-
    dri2_dpy->own_dri_screen = true;
    return EGL_TRUE;
 }
@@ -1649,8 +1642,8 @@ dri2_flush_drawable_for_swapbuffers_flags(
    struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
    struct dri_drawable *dri_drawable = dri2_surface_get_dri_drawable(draw);
 
-   /* flush not available for swrast (but a swrast-hosted GPU still needs it) */
-   if (dri2_dpy->swrast_not_kms && !dri2_dpy->swrast_dmabuf)
+   /* flush not available for swrast */
+   if (dri2_dpy->swrast_not_kms)
       return;
 
    /* We know there's a current context because:
@@ -1756,7 +1749,7 @@ dri2_wait_client(_EGLDisplay *disp, _EGLContext *ctx)
    /* FIXME: If EGL allows frontbuffer rendering for window surfaces,
     * we need to copy fake to real here.*/
 
-   if (!dri2_dpy->swrast_not_kms || dri2_dpy->swrast_dmabuf)
+   if (!dri2_dpy->swrast_not_kms)
       dri_flush_drawable(dri_drawable);
 
    return EGL_TRUE;
