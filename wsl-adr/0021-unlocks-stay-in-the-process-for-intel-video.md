@@ -19,9 +19,9 @@ process can take the freed range.
 
 ## Decision
 
-- `intel_dxva_unlock_fix()` in `src/microsoft/common/intel_dxva_unlock.c`
-  runs once per process when a d3d12 video codec is created and
-  `libigd12dxva64.so` is loaded. It replaces the `D3DKMTUnlock2` slot in
+- `intel_dxva_fix()` in `src/microsoft/common/intel_dxva.c` runs when a
+  d3d12 video codec is created. The first time it finds
+  `libigd12dxva64.so` loaded, it replaces the `D3DKMTUnlock2` slot in
   `libd3d12core.so`'s global offset table (GOT, the table of addresses a
   library calls other libraries through) with a function that returns 0.
   All unlocks in the process go through that slot, from the Intel video
