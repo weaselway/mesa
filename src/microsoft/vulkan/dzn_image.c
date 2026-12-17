@@ -174,8 +174,15 @@ dzn_image_create(struct dzn_device *device,
          for (uint32_t i = 0; i < image->castable_format_count; i++)
             listed |= castable_formats[i] == dxgi_fmt;
 
-         if (!listed)
-            castable_formats[image->castable_format_count++] = dxgi_fmt;
+         if (listed)
+            continue;
+
+         /* With a list, views can only use listed formats, and a dma-buf
+          * image has a typeless resource format, so name the image's own.
+          */
+         if (image->castable_format_count == 0 && image_fmt != DXGI_FORMAT_UNKNOWN)
+            castable_formats[image->castable_format_count++] = image_fmt;
+         castable_formats[image->castable_format_count++] = dxgi_fmt;
       }
    }
 
