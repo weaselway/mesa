@@ -26,6 +26,7 @@ MESON_FLAGS=(
     -Dvulkan-drivers=swrast,microsoft-experimental
     -Dgallium-d3d12-graphics=enabled
     -Dgallium-d3d12-video=enabled
+    -Dvideo-codecs=all
     -Dshader-cache=enabled
 )
 
