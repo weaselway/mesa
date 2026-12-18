@@ -213,6 +213,11 @@
       "sha": "7e5f6fe8bfe5cee7ff521188ef4fce5a52a043f5",
       "subject": "d3d12: Set ctx->has_commands on QBO availability WriteBufferImmediate",
       "replaces": "d3d12: reference the query buffer when writing availability"
+    },
+    {
+      "sha": "f77c71f024b6cdd75978a4783c828f15cc889dc3",
+      "subject": "ci: convert github macOS to a gitlab nightly job",
+      "replaces": "ci: remove upstream's macOS workflow"
     }
   ],
   "skip": []
