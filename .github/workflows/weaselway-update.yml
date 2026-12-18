@@ -40,13 +40,11 @@ jobs:
         target: ${{ fromJSON(needs.targets.outputs.targets) }}
     name: ${{ matrix.target }}
     steps:
-      # Without file contents: git fetches the blobs a rebase or build needs
-      # from the fork. Upstream is fetched in full, because the fork lacks the
-      # contents of newer upstream commits.
+      # A full clone: in a blobless one, the rebase fails to fetch the file
+      # contents it needs.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          filter: blob:none
 
       - uses: cachix/install-nix-action@v31.11.1
 
