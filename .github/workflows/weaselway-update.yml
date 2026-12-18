@@ -1,0 +1,62 @@
+# Each day, checks that the weaselway commits still apply to upstream Mesa
+# and compile, with weaselway-update.sh (WEASELWAY.md, "Daily update"). main
+# is rebased onto upstream main and compiled, but never pushed. A tracked
+# release branch whose series has a new upstream patch release is rebased
+# onto it, compiled, and pushed as a new branch. Any failure fails the run.
+name: weaselway update
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: weaselway-update
+  cancel-in-progress: false
+
+jobs:
+  targets:
+    runs-on: ubuntu-26.04
+    outputs:
+      targets: ${{ steps.targets.outputs.targets }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: wsl-backports.json
+          sparse-checkout-cone-mode: false
+      - id: targets
+        run: echo "targets=$(jq -c '["main"] + .branches' wsl-backports.json)" >> "$GITHUB_OUTPUT"
+
+  update:
+    needs: targets
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.targets.outputs.targets) }}
+    name: ${{ matrix.target }}
+    steps:
+      # Without file contents: git fetches the blobs a rebase or build needs.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - uses: cachix/install-nix-action@v31.11.1
+
+      # A push with GITHUB_TOKEN starts no workflow. The bot cannot sign, so
+      # the commits it rebases are unsigned.
+      - name: Rebase, compile and push
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://gitlab.freedesktop.org/mesa/mesa.git
+          git config remote.upstream.promisor true
+          git config remote.upstream.partialclonefilter blob:none
+          ./weaselway-update.sh "${TARGET}" --push
