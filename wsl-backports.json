@@ -308,6 +308,11 @@
       "sha": "8c0c3b4866b3e786a0af41da363acfeda463f759",
       "subject": "dzn: Avoid SYNC_NONE on UNDEFINED enhanced texture barriers",
       "why": "dzn enhanced barriers use SYNC_NONE on UNDEFINED layouts, invalid on some drivers"
+    },
+    {
+      "sha": "f99a148473d1f00972d400ff08b4870d51da777b",
+      "subject": "d3d12: index tex_swizzle_state by start_slot + i in set_sampler_views",
+      "why": "Wrong texture swizzle when sampler views start at a slot other than 0"
     }
   ],
   "skip": []
