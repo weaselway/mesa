@@ -13,7 +13,8 @@ How sync works:
      A commit is taken from the branch closest in version that has it, so
      a fix made on 26.3 reaches 26.2 from the 26.3 commit.
   Commits touching only main's files (wsl-adr/, WEASELWAY.md, flake.*,
-  weaselway-*, .skills/, wsl-backports.json) stay on main. Commits are
+  weaselway-*, .skills/, wsl-backports.json, .github/workflows/weaselway-*)
+  stay on main. Commits are
   matched by subject: one already on a branch is skipped, so running sync
   again is always safe. Branches not checked out get a worktree in
   .git/weaselway-sync/<branch>. Nothing is ever pushed.
@@ -75,7 +76,16 @@ from typing import Any
 
 DATA_FILE = "wsl-backports.json"
 # Paths that exist on main only. A commit touching nothing else is not picked.
-MAIN_ONLY = ("wsl-adr/", "WEASELWAY.md", "flake.nix", "flake.lock", "weaselway-", ".skills/", DATA_FILE)
+MAIN_ONLY = (
+    "wsl-adr/",
+    "WEASELWAY.md",
+    "flake.nix",
+    "flake.lock",
+    "weaselway-",
+    ".skills/",
+    ".github/workflows/weaselway-",
+    DATA_FILE,
+)
 RELEASE_RE = re.compile(r"^mesa-(\d+)\.(\d+)\.(\d+)-wsl$")
 PICKED_RE = re.compile(r"\(cherry picked from commit ([0-9a-f]{7,40})\)")
 
