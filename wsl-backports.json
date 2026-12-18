@@ -313,6 +313,11 @@
       "sha": "f99a148473d1f00972d400ff08b4870d51da777b",
       "subject": "d3d12: index tex_swizzle_state by start_slot + i in set_sampler_views",
       "why": "Wrong texture swizzle when sampler views start at a slot other than 0"
+    },
+    {
+      "sha": "23c003f5899bb893f1fb95e19d412b66caa88658",
+      "subject": "d3d12: Reference replaced TBO BO when refreshing sampler view",
+      "why": "Needed by the buffer rebind fix after replace_buffer_storage"
     }
   ],
   "skip": []
