@@ -258,6 +258,11 @@
       "sha": "ef18fe0b975f0616bbdb4d296fbe68caf49043c0",
       "subject": "d3d12: Never claim residency we did not get",
       "why": "Residency tracking claims memory is resident when MakeResident failed"
+    },
+    {
+      "sha": "0fea7027b2a650114cee41cfaa5a952df41cf1d8",
+      "subject": "d3d12/video/decode: fix AV1 film grain AR coefficient bias",
+      "why": "AV1 decode with film grain shows wrong grain"
     }
   ],
   "skip": []
