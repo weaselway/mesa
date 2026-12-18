@@ -248,6 +248,11 @@
       "sha": "99d3e11b710cfcbbfb1d64d09e51c898e166d339",
       "subject": "d3d12: Remove promoted bos from the residency LRU",
       "why": "Residency LRU keeps promoted bos, leading to evictions of in-use memory"
+    },
+    {
+      "sha": "2a60ba3dd80a41e96c95327772eb7949f9abee36",
+      "subject": "d3d12: Don't re-enqueue a bo when the resident batch fills up",
+      "why": "Residency tracking corrupts its list when a batch fills up"
     }
   ],
   "skip": []
