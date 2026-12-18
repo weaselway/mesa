@@ -293,6 +293,11 @@
       "sha": "fee1bfd071def2f3e5f81ad794f086786a8d8db2",
       "subject": "dozen: fix subresource batching for legacy D3D12 barriers",
       "why": "dzn legacy barriers miss subresources, causing corruption"
+    },
+    {
+      "sha": "04bf857ff8351704c0f7d4971c8975c41a410937",
+      "subject": "dzn: Disable depth writes when depthTestEnable is false",
+      "why": "dzn writes depth with the depth test off"
     }
   ],
   "skip": []
