@@ -228,6 +228,11 @@
       "sha": "3c0e476293cd96f7e4ee78aa3fb4950aadd8ad80",
       "subject": "d3d12: Fix video decoder sync_completion releasing the wrong pool entry fence",
       "why": "Video decoder waits on the wrong fence"
+    },
+    {
+      "sha": "53a645019136b2a2c90b579af627c3c825db86e2",
+      "subject": "d3d12: Fix video decoder destruction path NULL pointer accesses",
+      "why": "Video decoder teardown crashes on a NULL pointer"
     }
   ],
   "skip": []
