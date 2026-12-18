@@ -218,6 +218,11 @@
       "sha": "f77c71f024b6cdd75978a4783c828f15cc889dc3",
       "subject": "ci: convert github macOS to a gitlab nightly job",
       "replaces": "ci: remove upstream's macOS workflow"
+    },
+    {
+      "sha": "f92bd0cb3776f438e89153640816d491888e7fc5",
+      "subject": "d3d12: Fix video encoder destruction path NULL pointer accesses",
+      "why": "Video encoder teardown crashes on a NULL pointer"
     }
   ],
   "skip": []
