@@ -223,6 +223,11 @@
       "sha": "f92bd0cb3776f438e89153640816d491888e7fc5",
       "subject": "d3d12: Fix video encoder destruction path NULL pointer accesses",
       "why": "Video encoder teardown crashes on a NULL pointer"
+    },
+    {
+      "sha": "3c0e476293cd96f7e4ee78aa3fb4950aadd8ad80",
+      "subject": "d3d12: Fix video decoder sync_completion releasing the wrong pool entry fence",
+      "why": "Video decoder waits on the wrong fence"
     }
   ],
   "skip": []
