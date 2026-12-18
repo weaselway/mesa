@@ -273,6 +273,11 @@
       "sha": "c4ee5a2bc021598f3e0f5f2a31c8542ee9c9b72f",
       "subject": "d3d12/video/decode: fix AV1 tile column width when superres is used",
       "why": "AV1 decode corrupts streams with superres"
+    },
+    {
+      "sha": "dc1a710ff37ea83f3bfd701b565f942437920f0e",
+      "subject": "d3d12: Consolidate resource bind count helpers",
+      "why": "Needed by the per-context bind count fix"
     }
   ],
   "skip": []
