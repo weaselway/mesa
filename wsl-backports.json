@@ -238,6 +238,11 @@
       "sha": "44de4652c42973bc3ac0d07bd565984748f65ba0",
       "subject": "d3d12: Reference the predication buffer from the batch",
       "why": "Predication buffer can be freed while the GPU uses it"
+    },
+    {
+      "sha": "5376d9cb2cadd249c5f2800e571097f396facec4",
+      "subject": "d3d12: Reference the destination of get_query_result_resource",
+      "why": "Query result buffer can be freed while the GPU uses it"
     }
   ],
   "skip": []
