@@ -283,6 +283,11 @@
       "sha": "8e4b88e680c5932847453cbd8c5cbb6fe863bff0",
       "subject": "d3d12: Unbind remaining shader resources on context destroy",
       "why": "Destroyed contexts leave resources bound in other contexts"
+    },
+    {
+      "sha": "a8f93f72f2a86948570d1b1903e808cd5b758dbf",
+      "subject": "d3d12: Track resource bind counts per context",
+      "why": "Bind counts shared between contexts go wrong with multiple contexts"
     }
   ],
   "skip": []
