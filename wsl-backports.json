@@ -298,6 +298,11 @@
       "sha": "04bf857ff8351704c0f7d4971c8975c41a410937",
       "subject": "dzn: Disable depth writes when depthTestEnable is false",
       "why": "dzn writes depth with the depth test off"
+    },
+    {
+      "sha": "c508c23782666ff94a62499b9c763d3a62a9e268",
+      "subject": "dzn: Use SYNC_ALL when restoring layouts with enhanced barriers",
+      "why": "dzn enhanced barriers restore layouts with too weak a sync"
     }
   ],
   "skip": []
