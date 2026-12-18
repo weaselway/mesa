@@ -328,6 +328,11 @@
       "sha": "04ddb3bc28cbe02b17652709fb84b7afc5cde498",
       "subject": "d3d12: Refresh VBO and SO GPU addresses at draw time",
       "why": "Stale vertex and stream-out buffer addresses after replace_buffer_storage"
+    },
+    {
+      "sha": "2cae7515a67edd47cf382796b96f0a80462546b1",
+      "subject": "d3d12: Rebind buffers across contexts after replace_buffer_storage",
+      "why": "Other contexts keep stale buffers after replace_buffer_storage"
     }
   ],
   "skip": []
