@@ -323,6 +323,11 @@
       "sha": "0a6dd3afbb86e3f83272228f6aab9d0b716acaf1",
       "subject": "d3d12: Don't filter d3d12_rebind_buffer() by creation bind flags",
       "why": "Buffers are not rebound after replace_buffer_storage when bind flags changed"
+    },
+    {
+      "sha": "04ddb3bc28cbe02b17652709fb84b7afc5cde498",
+      "subject": "d3d12: Refresh VBO and SO GPU addresses at draw time",
+      "why": "Stale vertex and stream-out buffer addresses after replace_buffer_storage"
     }
   ],
   "skip": []
