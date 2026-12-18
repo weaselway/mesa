@@ -268,6 +268,11 @@
       "sha": "780bd5fcfee30f6b6a3bc8eddfafa1f541f99605",
       "subject": "d3d12/video/decode: fix AV1 tile row height with uniform tile spacing",
       "why": "AV1 decode corrupts streams with uniform tile spacing"
+    },
+    {
+      "sha": "c4ee5a2bc021598f3e0f5f2a31c8542ee9c9b72f",
+      "subject": "d3d12/video/decode: fix AV1 tile column width when superres is used",
+      "why": "AV1 decode corrupts streams with superres"
     }
   ],
   "skip": []
