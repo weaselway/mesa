@@ -243,6 +243,11 @@
       "sha": "5376d9cb2cadd249c5f2800e571097f396facec4",
       "subject": "d3d12: Reference the destination of get_query_result_resource",
       "why": "Query result buffer can be freed while the GPU uses it"
+    },
+    {
+      "sha": "99d3e11b710cfcbbfb1d64d09e51c898e166d339",
+      "subject": "d3d12: Remove promoted bos from the residency LRU",
+      "why": "Residency LRU keeps promoted bos, leading to evictions of in-use memory"
     }
   ],
   "skip": []
