@@ -288,6 +288,11 @@
       "sha": "a8f93f72f2a86948570d1b1903e808cd5b758dbf",
       "subject": "d3d12: Track resource bind counts per context",
       "why": "Bind counts shared between contexts go wrong with multiple contexts"
+    },
+    {
+      "sha": "fee1bfd071def2f3e5f81ad794f086786a8d8db2",
+      "subject": "dozen: fix subresource batching for legacy D3D12 barriers",
+      "why": "dzn legacy barriers miss subresources, causing corruption"
     }
   ],
   "skip": []
