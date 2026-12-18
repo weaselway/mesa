@@ -263,6 +263,11 @@
       "sha": "0fea7027b2a650114cee41cfaa5a952df41cf1d8",
       "subject": "d3d12/video/decode: fix AV1 film grain AR coefficient bias",
       "why": "AV1 decode with film grain shows wrong grain"
+    },
+    {
+      "sha": "780bd5fcfee30f6b6a3bc8eddfafa1f541f99605",
+      "subject": "d3d12/video/decode: fix AV1 tile row height with uniform tile spacing",
+      "why": "AV1 decode corrupts streams with uniform tile spacing"
     }
   ],
   "skip": []
