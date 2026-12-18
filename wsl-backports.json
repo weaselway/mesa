@@ -318,6 +318,11 @@
       "sha": "23c003f5899bb893f1fb95e19d412b66caa88658",
       "subject": "d3d12: Reference replaced TBO BO when refreshing sampler view",
       "why": "Needed by the buffer rebind fix after replace_buffer_storage"
+    },
+    {
+      "sha": "0a6dd3afbb86e3f83272228f6aab9d0b716acaf1",
+      "subject": "d3d12: Don't filter d3d12_rebind_buffer() by creation bind flags",
+      "why": "Buffers are not rebound after replace_buffer_storage when bind flags changed"
     }
   ],
   "skip": []
