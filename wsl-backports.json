@@ -253,6 +253,11 @@
       "sha": "2a60ba3dd80a41e96c95327772eb7949f9abee36",
       "subject": "d3d12: Don't re-enqueue a bo when the resident batch fills up",
       "why": "Residency tracking corrupts its list when a batch fills up"
+    },
+    {
+      "sha": "ef18fe0b975f0616bbdb4d296fbe68caf49043c0",
+      "subject": "d3d12: Never claim residency we did not get",
+      "why": "Residency tracking claims memory is resident when MakeResident failed"
     }
   ],
   "skip": []
