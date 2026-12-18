@@ -303,6 +303,11 @@
       "sha": "c508c23782666ff94a62499b9c763d3a62a9e268",
       "subject": "dzn: Use SYNC_ALL when restoring layouts with enhanced barriers",
       "why": "dzn enhanced barriers restore layouts with too weak a sync"
+    },
+    {
+      "sha": "8c0c3b4866b3e786a0af41da363acfeda463f759",
+      "subject": "dzn: Avoid SYNC_NONE on UNDEFINED enhanced texture barriers",
+      "why": "dzn enhanced barriers use SYNC_NONE on UNDEFINED layouts, invalid on some drivers"
     }
   ],
   "skip": []
