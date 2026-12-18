@@ -233,6 +233,11 @@
       "sha": "53a645019136b2a2c90b579af627c3c825db86e2",
       "subject": "d3d12: Fix video decoder destruction path NULL pointer accesses",
       "why": "Video decoder teardown crashes on a NULL pointer"
+    },
+    {
+      "sha": "44de4652c42973bc3ac0d07bd565984748f65ba0",
+      "subject": "d3d12: Reference the predication buffer from the batch",
+      "why": "Predication buffer can be freed while the GPU uses it"
     }
   ],
   "skip": []
