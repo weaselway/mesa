@@ -40,7 +40,9 @@ jobs:
         target: ${{ fromJSON(needs.targets.outputs.targets) }}
     name: ${{ matrix.target }}
     steps:
-      # Without file contents: git fetches the blobs a rebase or build needs.
+      # Without file contents: git fetches the blobs a rebase or build needs
+      # from the fork. Upstream is fetched in full, because the fork lacks the
+      # contents of newer upstream commits.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -57,6 +59,4 @@ jobs:
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote add upstream https://gitlab.freedesktop.org/mesa/mesa.git
-          git config remote.upstream.promisor true
-          git config remote.upstream.partialclonefilter blob:none
           ./weaselway-update.sh "${TARGET}" --push
