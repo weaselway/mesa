@@ -118,3 +118,30 @@ revision can still be fetched.
 [.skills/weaselway-sync](.skills/weaselway-sync/SKILL.md) is a skill for
 agents that use the script. `python3 weaselway-sync-test.py` tests the script
 on a scratch repository.
+
+## Daily update
+
+The workflow [weaselway-update.yml](.github/workflows/weaselway-update.yml)
+runs [weaselway-update.sh](weaselway-update.sh) each day, once for `main` and
+once for each branch that `wsl-backports.json` tracks. Each target is its own
+job, and a conflict or compile error fails that job.
+
+- **`main`:** the script rebases `main` onto upstream main in a worktree and
+  compiles it with `weaselway-build.sh`. It never pushes `main`, so a green
+  job only says that a rebase would work today. Rebase `main` yourself.
+- **A release branch:** if upstream has a newer patch release of the branch's
+  series, the script creates the new branch with the `rebase --onto` steps
+  above, for example `mesa-26.2.9-wsl` from `mesa-26.2.8-wsl`, compiles it
+  and pushes it. It never changes an existing branch. If the new branch is
+  on GitHub already, the job does nothing.
+
+The bot cannot sign, so the commits on a branch it pushes are unsigned. The
+job summary lists our commits that a rebase dropped because upstream has the
+same change; record those with `replace`. The bot does not commit to `main`,
+so adopting a new branch stays manual: fetch it, `untrack` the old branch,
+`track` the new one, run `sync`, and update the pins in weaselway.
+
+Run the script locally the same way, for example
+`./weaselway-update.sh mesa-26.2.8-wsl`. Without `--push` it pushes
+nothing, and `NO_BUILD=1` skips the compile. After a conflict or compile
+error, the worktree stays in `.git/weaselway-update/<target>`.
