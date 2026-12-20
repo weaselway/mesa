@@ -63,6 +63,7 @@ d3d12_init_batch(struct d3d12_context *ctx, struct d3d12_batch *batch)
    batch->local_bo_pending = UTIL_DYNARRAY_INIT;
    batch->bos_pending = UTIL_DYNARRAY_INIT;
    batch->exported_writes = UTIL_DYNARRAY_INIT;
+   batch->imported_dmabufs = UTIL_DYNARRAY_INIT;
 
 #ifdef HAVE_GALLIUM_D3D12_GRAPHICS
    batch->surfaces = _mesa_set_create(NULL, _mesa_hash_pointer,
@@ -250,6 +251,7 @@ d3d12_destroy_batch(struct d3d12_context *ctx, struct d3d12_batch *batch)
    util_dynarray_fini(&batch->local_bo_pending);
    util_dynarray_fini(&batch->bos_pending);
    util_dynarray_fini(&batch->exported_writes);
+   util_dynarray_fini(&batch->imported_dmabufs);
 }
 
 void
@@ -259,6 +261,7 @@ d3d12_start_batch(struct d3d12_context *ctx, struct d3d12_batch *batch)
    d3d12_reset_batch(ctx, batch, OS_TIMEOUT_INFINITE);
 
    util_dynarray_clear(&batch->exported_writes);
+   util_dynarray_clear(&batch->imported_dmabufs);
    batch->wrote_scanout = false;
 
    /* Create or reset global command list */
@@ -319,6 +322,15 @@ d3d12_end_batch(struct d3d12_context *ctx, struct d3d12_batch *batch)
       batch->has_errors = true;
       return;
    }
+
+#ifndef _WIN32
+   /* Whoever wrote an imported buffer may have left only a fence in its
+    * dma-buf (d3d12_flush_cmdlist() does), and that fence has no ID3D12Fence
+    * behind it, so wait for it here. A compositor that polls the dma-buf
+    * before using the buffer never waits here. */
+   util_dynarray_foreach(&batch->imported_dmabufs, struct d3d12_bo *, bo)
+      sync_wait((*bo)->dmabuf_fd, -1);
+#endif
 
    mtx_lock(&screen->submit_mutex);
 
@@ -506,6 +518,8 @@ d3d12_batch_reference_resource(struct d3d12_batch *batch,
    if (write && !(old_data & batch_bo_reference_written) &&
        res->bo && res->bo->exported)
       util_dynarray_append(&batch->exported_writes, res->bo);
+   if (!old_data && res->bo && res->bo->imported && res->bo->dmabuf_fd >= 0)
+      util_dynarray_append(&batch->imported_dmabufs, res->bo);
    if (write && res->bo && res->bo->scanout)
       batch->wrote_scanout = true;
    if (write && res->bo && res->bo->imported)

@@ -68,6 +68,9 @@ struct d3d12_batch {
    /* The d3d12_bo's another process can see that this batch wrote, each once.
     * The batch holds a reference to all of them until it is reset. */
    struct util_dynarray exported_writes;
+   /* The imported d3d12_bo's with a dma-buf that this batch uses, each once.
+    * d3d12_end_batch() waits for the writers' fences in their dma-bufs. */
+   struct util_dynarray imported_dmabufs;
    /* Whether it wrote to a dxgdrm framebuffer, see d3d12_bo::scanout. */
    bool wrote_scanout;
    /* Counts writes to imported bos, see d3d12_refresh_sub_rect(). */

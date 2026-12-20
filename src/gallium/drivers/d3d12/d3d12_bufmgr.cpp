@@ -88,6 +88,7 @@ d3d12_bo_wrap_res(struct d3d12_screen *screen, ID3D12Resource *res, enum d3d12_r
    if (!bo)
       return NULL;
    memset(bo, 0, offsetof(d3d12_bo, local_context_states));
+   bo->dmabuf_fd = -1;
 
    D3D12_RESOURCE_DESC desc = GetDesc(res);
    unsigned array_size = desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D ? 1 : desc.DepthOrArraySize;
@@ -177,6 +178,7 @@ d3d12_bo_wrap_buffer(struct d3d12_screen *screen, struct pb_buffer *buf)
    if (!bo)
       return NULL;
    memset(bo, 0, offsetof(d3d12_bo, local_context_states));
+   bo->dmabuf_fd = -1;
 
    pipe_reference_init(&bo->reference, 1);
    bo->screen = screen;
@@ -332,6 +334,10 @@ d3d12_bo_unreference(struct d3d12_bo *bo)
                                 d3d12_debug_describe_bo)) {
       if (bo->buffer)
          pb_reference(&bo->buffer, NULL);
+#ifndef _WIN32
+      if (bo->dmabuf_fd >= 0)
+         close(bo->dmabuf_fd);
+#endif
 
       mtx_lock(&bo->screen->submit_mutex);
 
