@@ -92,6 +92,10 @@ struct d3d12_screen {
    struct list_head residency_list;
    ID3D12Fence *residency_fence;
    uint64_t residency_fence_value;
+   /* The budget the eviction grace period is computed from, and when it was
+    * read (os_time_get()). See d3d12_process_batch_residency(). */
+   struct d3d12_memory_info grace_mem_info;
+   int64_t grace_mem_info_time;
    unsigned num_evictions;
    uint64_t total_bytes_evicted;
 
