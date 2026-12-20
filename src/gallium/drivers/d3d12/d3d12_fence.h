@@ -130,6 +130,10 @@ d3d12_import_fence_fd(struct d3d12_screen *screen, int fd);
 struct d3d12_fence *
 d3d12_import_syncobj_fd(struct d3d12_screen *screen, int fd);
 
+/* A sync_file that signals with the fence; -1 on failure. */
+int
+d3d12_fence_get_sync_file(struct d3d12_screen *screen, struct d3d12_fence *fence);
+
 void
 d3d12_fence_signal_syncobj(struct d3d12_screen *screen, struct d3d12_fence *fence,
                            struct d3d12_fence *done);

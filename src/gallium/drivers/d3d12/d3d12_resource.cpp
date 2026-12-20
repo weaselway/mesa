@@ -46,6 +46,7 @@
 #include <xf86drm.h>
 #include "drm-uapi/drm_fourcc.h"
 #include "drm-uapi/dxgdrm_drm.h"
+#include "util/os_file.h"
 #endif
 #include <memory>
 
@@ -735,6 +736,9 @@ d3d12_resource_from_handle(struct pipe_screen *pscreen,
 
    ID3D12Resource *d3d12_res = nullptr;
    ID3D12Heap *d3d12_heap = nullptr;
+#ifndef _WIN32
+   int dmabuf_fd = -1;
+#endif
    if (res->bo) {
       d3d12_res = res->bo->res;
    } else if (handle->type == WINSYS_HANDLE_TYPE_D3D12_RES) {
@@ -757,8 +761,10 @@ d3d12_resource_from_handle(struct pipe_screen *pscreen,
        * else is opened as is. */
       struct drm_dxgdrm_dmabuf_to_shared args = { (int)handle->handle, -1 };
       if (handle->type == WINSYS_HANDLE_TYPE_FD && screen->dxgdrm_fd >= 0 &&
-          drmIoctl(screen->dxgdrm_fd, DRM_IOCTL_DXGDRM_DMABUF_TO_SHARED, &args) == 0)
+          drmIoctl(screen->dxgdrm_fd, DRM_IOCTL_DXGDRM_DMABUF_TO_SHARED, &args) == 0) {
          d3d_handle = (HANDLE)(intptr_t)args.shared_fd;
+         dmabuf_fd = os_dupfd_cloexec((int)handle->handle);
+      }
 #endif
       screen->dev->OpenSharedHandle(d3d_handle, IID_PPV_ARGS(&d3d12_res));
 #ifndef _WIN32
@@ -971,7 +977,15 @@ d3d12_resource_from_handle(struct pipe_screen *pscreen,
    if (res->bo) {
       res->bo->exported = true;
       res->bo->imported = true;
+#ifndef _WIN32
+      if (dmabuf_fd >= 0 && p_atomic_cmpxchg(&res->bo->dmabuf_fd, -1, dmabuf_fd) == -1)
+         dmabuf_fd = -1;
+#endif
    }
+#ifndef _WIN32
+   if (dmabuf_fd >= 0)
+      close(dmabuf_fd);
+#endif
    init_valid_range(res);
 
    threaded_resource_init(&res->base.b, false);
@@ -984,6 +998,10 @@ d3d12_resource_from_handle(struct pipe_screen *pscreen,
    return &res->base.b;
 
 invalid:
+#ifndef _WIN32
+   if (dmabuf_fd >= 0)
+      close(dmabuf_fd);
+#endif
    if (res->bo)
       d3d12_bo_unreference(res->bo);
    else if (d3d12_res)
@@ -1054,19 +1072,31 @@ d3d12_resource_get_handle(struct pipe_screen *pscreen,
        * handle. Our import unwraps it again. */
       uint32_t gem_handle;
       int fd = -1;
-      if (screen->dxgdrm_fd < 0 || !create_gem_handle(screen, res, &gem_handle))
-         return false;
-      drmPrimeHandleToFD(screen->dxgdrm_fd, gem_handle, DRM_CLOEXEC | DRM_RDWR, &fd);
-      /* The dma-buf holds its own reference to the object. */
-      drmCloseBufferHandle(screen->dxgdrm_fd, gem_handle);
+      if (res->bo && res->bo->dmabuf_fd >= 0) {
+         /* Each new export would be a new GEM object with its own fences. */
+         fd = os_dupfd_cloexec(res->bo->dmabuf_fd);
+      } else {
+         if (screen->dxgdrm_fd < 0 || !create_gem_handle(screen, res, &gem_handle))
+            return false;
+         drmPrimeHandleToFD(screen->dxgdrm_fd, gem_handle, DRM_CLOEXEC | DRM_RDWR, &fd);
+         /* The dma-buf holds its own reference to the object. */
+         drmCloseBufferHandle(screen->dxgdrm_fd, gem_handle);
+         int keep = (fd >= 0 && res->bo) ? os_dupfd_cloexec(fd) : -1;
+         if (keep >= 0 && p_atomic_cmpxchg(&res->bo->dmabuf_fd, -1, keep) != -1) {
+            /* Another thread exported it first. */
+            close(keep);
+            close(fd);
+            fd = os_dupfd_cloexec(res->bo->dmabuf_fd);
+         }
+      }
       if (fd < 0)
          return false;
       handle->handle = fd;
 #endif
 
       /* From here on another process can sample this resource without sharing a
-       * queue with us and without any fence to wait on, so submissions writing
-       * it have to be waited out rather than merely flushed. See d3d12_flush(). */
+       * queue with us, so submissions writing it have to put their fence into
+       * the dma-buf, or be waited out. See d3d12_flush_cmdlist(). */
       if (res->bo)
          res->bo->exported = true;
 
