@@ -52,6 +52,8 @@ dzn_sync_init(struct vk_device *device,
                                         (void **)&dsync->fence)))
       return vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
 
+   simple_mtx_init(&dsync->queue_signal_lock, mtx_plain);
+   dsync->signal_queue = NULL;
    return VK_SUCCESS;
 }
 
@@ -62,6 +64,7 @@ dzn_sync_finish(struct vk_device *device,
    struct dzn_sync *dsync = container_of(sync, struct dzn_sync, vk);
 
    ID3D12Fence_Release(dsync->fence);
+   simple_mtx_destroy(&dsync->queue_signal_lock);
 
 #ifdef _WIN32
    if (dsync->export_handle)
@@ -102,6 +105,10 @@ dzn_sync_reset(struct vk_device *device,
 {
    struct dzn_sync *dsync = container_of(sync, struct dzn_sync, vk);
 
+   simple_mtx_lock(&dsync->queue_signal_lock);
+   dsync->signal_queue = NULL;
+   simple_mtx_unlock(&dsync->queue_signal_lock);
+
    if (FAILED(ID3D12Fence_Signal(dsync->fence, 0)))
       return vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
 
@@ -127,6 +134,17 @@ dzn_sync_move(struct vk_device *device,
    ID3D12Fence_Release(ddst->fence);
    ddst->fence = dsrc->fence;
    dsrc->fence = new_fence;
+
+   simple_mtx_lock(&dsrc->queue_signal_lock);
+   struct dzn_queue *queue = dsrc->signal_queue;
+   uint64_t value = dsrc->signal_value;
+   dsrc->signal_queue = NULL;
+   simple_mtx_unlock(&dsrc->queue_signal_lock);
+
+   simple_mtx_lock(&ddst->queue_signal_lock);
+   ddst->signal_queue = queue;
+   ddst->signal_value = value;
+   simple_mtx_unlock(&ddst->queue_signal_lock);
    return VK_SUCCESS;
 }
 
@@ -230,6 +248,8 @@ dzn_sync_import_win32_handle(struct vk_device *device, struct vk_sync *sync,
    struct dzn_device *ddev = container_of(device, struct dzn_device, vk);
 
    dzn_sync_finish(device, sync);
+   simple_mtx_init(&dsync->queue_signal_lock, mtx_plain);
+   dsync->signal_queue = NULL;
 
    HANDLE handle_to_close = NULL;
    if (name) {
