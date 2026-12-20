@@ -175,12 +175,20 @@ mark_resident(struct d3d12_screen *screen, struct d3d12_bo **bos, unsigned count
 bool
 d3d12_process_batch_residency(struct d3d12_screen *screen, struct d3d12_batch *batch)
 {
-   d3d12_memory_info mem_info;
-   screen->get_memory_info(screen, &mem_info);
+   int64_t current_time = os_time_get();
+
+   /* On WSL a budget query is two synchronous round trips to the host, and
+    * this runs for every batch. The grace period is at least a second,
+    * so a budget up to 100 ms old is good enough for it. Making bos resident
+    * below still reads the budget fresh. */
+   if (current_time - screen->grace_mem_info_time > 100 * 1000) {
+      screen->get_memory_info(screen, &screen->grace_mem_info);
+      screen->grace_mem_info_time = current_time;
+   }
+   d3d12_memory_info mem_info = screen->grace_mem_info;
 
    uint64_t completed_fence_value = screen->fence->GetCompletedValue();
    uint64_t pending_fence_value = screen->fence_value + 1;
-   int64_t current_time = os_time_get();
    int64_t grace_period = get_eviction_grace_period(&mem_info);
 
    /* Gather base bos for the batch */
