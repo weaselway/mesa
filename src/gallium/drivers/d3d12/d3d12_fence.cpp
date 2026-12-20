@@ -325,11 +325,9 @@ d3d12_fence_wait_impl(struct d3d12_fence *fence, ID3D12CommandQueue *queue, uint
 }
 
 #ifndef _WIN32
-static int
-fence_get_fd(struct pipe_screen *pscreen, struct pipe_fence_handle *pfence)
+int
+d3d12_fence_get_sync_file(struct d3d12_screen *screen, struct d3d12_fence *fence)
 {
-   struct d3d12_fence *fence = d3d12_fence(pfence);
-
    /* An imported fence fd is already a sync_file. */
    if (fence->foreign_fd)
       return os_dupfd_cloexec(fence->event_fd);
@@ -338,7 +336,6 @@ fence_get_fd(struct pipe_screen *pscreen, struct pipe_fence_handle *pfence)
       return -1;
 
    /* dxgdrm turns the eventfd into a sync_file (wsl-adr 0005). */
-   struct d3d12_screen *screen = d3d12_screen(pscreen);
    struct drm_dxgdrm_fence_from_eventfd args = {};
    args.eventfd = fence->event_fd;
    args.fd = -1;
@@ -346,12 +343,22 @@ fence_get_fd(struct pipe_screen *pscreen, struct pipe_fence_handle *pfence)
    if (screen->dxgdrm_fd < 0 ||
        drmIoctl(screen->dxgdrm_fd, DRM_IOCTL_DXGDRM_FENCE_FROM_EVENTFD, &args))
       return -1;
+   return args.fd;
+}
 
-   /* The client syncs these writes explicitly from here on, so the frame-end
-    * stall in d3d12_flush_cmdlist() can skip them (wsl-adr 0004). */
+static int
+fence_get_fd(struct pipe_screen *pscreen, struct pipe_fence_handle *pfence)
+{
+   struct d3d12_fence *fence = d3d12_fence(pfence);
+   int fd = d3d12_fence_get_sync_file(d3d12_screen(pscreen), fence);
+   if (fd < 0 || fence->foreign_fd)
+      return fd;
+
+   /* The client syncs these writes explicitly from here on, so
+    * d3d12_flush_cmdlist() can skip them (wsl-adr 0004). */
    util_dynarray_foreach(&fence->exported_writes, struct d3d12_bo *, bo)
       p_atomic_set(&(*bo)->explicit_sync, true);
-   return args.fd;
+   return fd;
 }
 
 /* Makes the syncobj signal once done, a fence that covers the work to signal
