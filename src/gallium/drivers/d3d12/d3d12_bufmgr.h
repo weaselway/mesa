@@ -82,6 +82,12 @@ struct d3d12_bo {
     * for d3d12_flush_cmdlist(); written from any thread. */
    bool explicit_sync;
 
+   /* The dma-buf this bo was imported from, or the one its first export made;
+    * -1 if none. Later exports hand out a dup of it, so that every consumer
+    * sees the fences d3d12_flush_cmdlist() puts into its reservation object.
+    * Set from -1 once, atomically. */
+   int dmabuf_fd;
+
    /* Format the texture was created for, if the resource may go to the
     * texture cache when the bo dies; PIPE_FORMAT_NONE otherwise. */
    enum pipe_format cache_format;
