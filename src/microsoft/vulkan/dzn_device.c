@@ -2665,6 +2665,8 @@ dzn_queue_submit(struct vk_queue *q,
    struct dzn_queue *queue = container_of(q, struct dzn_queue, vk);
    struct dzn_device *device = container_of(q->base.device, struct dzn_device, vk);
    VkResult result = VK_SUCCESS;
+   /* Queries and syncobjs wait for queue->fence, nothing else does. */
+   bool signal_queue_fence = false;
 
    for (uint32_t i = 0; i < info->wait_count; i++) {
       result = dzn_queue_sync_wait(queue, &info->waits[i]);
@@ -2707,6 +2709,7 @@ dzn_queue_submit(struct vk_queue *q,
       }
 
       util_dynarray_foreach(&cmd_buffer->queries.signal, struct dzn_cmd_buffer_query_range, range) {
+         signal_queue_fence = true;
          mtx_lock(&range->qpool->queries_lock);
          for (uint32_t q = range->start; q < range->start + range->count; q++) {
             struct dzn_query *query = &range->qpool->queries[q];
@@ -2725,6 +2728,7 @@ dzn_queue_submit(struct vk_queue *q,
 #ifdef __linux__
       if (vk_sync_type_is_drm_syncobj(info->signals[i].sync->type)) {
          /* All syncobjs get the queue fence value signalled below. */
+         signal_queue_fence = true;
          if (signal_file < 0)
             result = dzn_queue_fence_sync_file(queue, queue->fence_point + 1, &signal_file);
          if (result == VK_SUCCESS)
@@ -2745,7 +2749,8 @@ dzn_queue_submit(struct vk_queue *q,
 
    /* Also after an error above: queries and syncobjs already signalled
     * wait for this point, and would otherwise wait for the next submit. */
-   if (FAILED(ID3D12CommandQueue_Signal(queue->cmdqueue, queue->fence, ++queue->fence_point)))
+   if (signal_queue_fence &&
+       FAILED(ID3D12CommandQueue_Signal(queue->cmdqueue, queue->fence, ++queue->fence_point)))
       return dzn_queue_error(device);
 
    if (result != VK_SUCCESS)
