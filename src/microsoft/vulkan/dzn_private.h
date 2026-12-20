@@ -48,6 +48,7 @@
 #include "util/hash_table.h"
 #include "util/u_dynarray.h"
 #include "util/u_queue.h"
+#include "util/simple_mtx.h"
 #include "util/log.h"
 #include "dzn_drirc.h"
 
@@ -1465,6 +1466,12 @@ struct dzn_sync {
    struct vk_sync vk;
    ID3D12Fence *fence;
    HANDLE export_handle;
+   /* The last queue a signal was submitted to, and the value. A wait for
+    * that value or less on the same queue can be skipped: a D3D12 queue
+    * runs its work in order. */
+   simple_mtx_t queue_signal_lock;
+   struct dzn_queue *signal_queue;
+   uint64_t signal_value;
 };
 
 extern const struct vk_sync_type dzn_sync_type;
