@@ -2445,6 +2445,9 @@ dzn_queue_wait_drm_syncobj(struct dzn_queue *queue, const struct vk_sync_wait *w
       if (value >= wait->wait_value)
          return VK_SUCCESS;
    } else {
+      if (sync->wait(sync, &syncobj, 1, 0, 0, NULL) == 0)
+         return VK_SUCCESS;
+
       /* Take the fence now: a temporary payload is gone after the submit. */
       if (sync->export_sync_file(sync, syncobj, &sync_file))
          return vk_errorf(device, VK_ERROR_UNKNOWN, "DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD failed: %m");
