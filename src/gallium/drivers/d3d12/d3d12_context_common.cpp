@@ -66,6 +66,12 @@
 #include <utility>
 #include "d3d12_interop_public.h"
 
+#ifndef _WIN32
+#include <unistd.h>
+#include <xf86drm.h>
+#include "drm-uapi/dma-buf.h"
+#endif
+
 #ifndef _GAMING_XBOX
 #include <wrl/client.h>
 using Microsoft::WRL::ComPtr;
@@ -174,6 +180,29 @@ d3d12_context_destroy(struct pipe_context *pctx)
    FREE(ctx);
 }
 
+/* Puts the batch's fence into the bo's dma-buf as a write, for consumers
+ * that wait for implicit fences (wsl-adr 0004). *sync_file is made on the
+ * first call and reused for the other bos of the batch. */
+static bool
+attach_write_fence(struct d3d12_context *ctx, struct d3d12_batch *batch,
+                   struct d3d12_bo *bo, int *sync_file)
+{
+#ifndef _WIN32
+   if (bo->dmabuf_fd < 0 || !batch->fence)
+      return false;
+   if (*sync_file < 0)
+      *sync_file = d3d12_fence_get_sync_file(d3d12_screen(ctx->base.screen), batch->fence);
+   if (*sync_file < 0)
+      return false;
+   struct dma_buf_import_sync_file args = {};
+   args.flags = DMA_BUF_SYNC_WRITE;
+   args.fd = *sync_file;
+   return drmIoctl(bo->dmabuf_fd, DMA_BUF_IOCTL_IMPORT_SYNC_FILE, &args) == 0;
+#else
+   return false;
+#endif
+}
+
 bool
 d3d12_flush_cmdlist(struct d3d12_context *ctx)
 {
@@ -184,11 +213,13 @@ d3d12_flush_cmdlist(struct d3d12_context *ctx)
 
    d3d12_end_batch(ctx, batch);
 
-   /* d3d12 attaches no fence to the dma-bufs it exports, so a batch that
-    * writes one is waited out here, unless the client exports its fences as
-    * sync_files (explicit_sync, learned per bo in d3d12_flush()). Every
-    * submission passes through here, pipe_context::flush does not
-    * (wsl-adr 0004).
+   /* Another process can read a bo we exported, or imported, without any
+    * fence from us. So the batch's fence goes into the bo's dma-buf, where a
+    * compositor polls for it and our own import waits for it
+    * (d3d12_end_batch()). A bo without a dma-buf is waited out here instead.
+    * Neither is needed once the client exports its fences as sync_files
+    * (explicit_sync, learned per bo in d3d12_flush()). Every submission passes
+    * through here, pipe_context::flush does not (wsl-adr 0004).
     *
     * shortcut: a bo written by the same context between the same two fences
     * as an explicitly synced one is learned as explicit too. Knowing which
@@ -196,11 +227,13 @@ d3d12_flush_cmdlist(struct d3d12_context *ctx)
     * does not see; revisit if such a mix shows up.
     */
    bool stall = false;
+   int sync_file = -1;
    util_dynarray_foreach(&batch->exported_writes, struct d3d12_bo *, pbo) {
       struct d3d12_bo *bo = *pbo;
       if (p_atomic_read(&bo->explicit_sync))
          continue;
-      stall = true;
+      if (!attach_write_fence(ctx, batch, bo, &sync_file))
+         stall = true;
       bool listed = false;
       util_dynarray_foreach(&ctx->unfenced_exported_writes, struct d3d12_bo *, other)
          listed |= *other == bo;
@@ -209,6 +242,10 @@ d3d12_flush_cmdlist(struct d3d12_context *ctx)
          util_dynarray_append(&ctx->unfenced_exported_writes, bo);
       }
    }
+#ifndef _WIN32
+   if (sync_file >= 0)
+      close(sync_file);
+#endif
    /* A framebuffer on the dxgdrm KMS node is different: a compositor that
     * swaps and page-flips hands the kernel no fence, whatever it does with
     * fence fds elsewhere, so explicit_sync says nothing about it. */
