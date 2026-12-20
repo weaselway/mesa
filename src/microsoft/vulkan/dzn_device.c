@@ -2615,6 +2615,12 @@ dzn_queue_sync_wait(struct dzn_queue *queue, const struct vk_sync_wait *wait)
 
    assert(sync->fence != NULL);
 
+   simple_mtx_lock(&sync->queue_signal_lock);
+   bool queued = sync->signal_queue == queue && sync->signal_value >= value;
+   simple_mtx_unlock(&sync->queue_signal_lock);
+   if (queued)
+      return VK_SUCCESS;
+
    if (value > 0 && FAILED(ID3D12CommandQueue_Wait(queue->cmdqueue, sync->fence, value)))
       return dzn_queue_error(device);
 
@@ -2638,6 +2644,13 @@ dzn_queue_sync_signal(struct dzn_queue *queue, const struct vk_sync_signal *sign
 
    if (FAILED(ID3D12CommandQueue_Signal(queue->cmdqueue, sync->fence, value)))
       return dzn_queue_error(device);
+
+   simple_mtx_lock(&sync->queue_signal_lock);
+   if (sync->signal_queue != queue || sync->signal_value < value) {
+      sync->signal_queue = queue;
+      sync->signal_value = value;
+   }
+   simple_mtx_unlock(&sync->queue_signal_lock);
 
    return VK_SUCCESS;
 }
