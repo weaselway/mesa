@@ -69,7 +69,6 @@ node (dxgdrm 0008), and sync files from queue fences through eventfds
   adapter cannot open the buffers, as with EGL today.
 - Each wait on a syncobj that is not signalled at submit costs a CPU thread
   wakeup, and each signal an eventfd and a sync file.
-- d3d12 GL clients do not attach fences to the dma-buf, so their CPU wait
-  from 0004 stays.
+- d3d12 GL clients attach their fences to the dma-buf the same way (0004).
 - `DMA_BUF` is not advertised in the external memory queries; only WSI uses
   it so far.

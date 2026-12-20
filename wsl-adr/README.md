@@ -18,7 +18,7 @@ module in dxgdrm's `docs/adr`. They are referred to as "weaselway NNNN" and
 | [0001](0001-patch-stack-on-release-branches-and-main.md) | The changes are one commit stack, on a release branch and on `main` | Accepted |
 | [0002](0002-d3d12-as-swrast-target-with-dma-bufs.md) | Without a DRM node, d3d12 loads as a swrast target and still passes dma-bufs | Superseded by 0022 |
 | [0003](0003-shared-handles-as-dma-bufs.md) | A dma-buf from d3d12 is a D3D12 shared handle | Accepted |
-| [0004](0004-exported-writes-waited-out-on-the-cpu.md) | Writes to a shared buffer are waited out on the CPU, unless the client syncs explicitly | Accepted |
+| [0004](0004-exported-writes-carry-a-fence.md) | Writes to a shared buffer carry a fence in its dma-buf, unless the client syncs explicitly | Accepted |
 | [0005](0005-fence-fds-are-sync-files-from-dxgdrm.md) | Native fence fds are sync_files made by dxgdrm, or eventfds without it | Eventfd fallback superseded by 0022 |
 | [0006](0006-pipe-loader-claims-the-dxgdrm-node.md) | The pipe loader claims the dxgdrm node for d3d12 | Accepted |
 | [0007](0007-software-device-reports-the-dxgdrm-node.md) | EGL's software device reports the dxgdrm render node for d3d12 | Superseded by 0022 |
@@ -42,13 +42,15 @@ module in dxgdrm's `docs/adr`. They are referred to as "weaselway NNNN" and
 
 Found while writing these records, details in the linked files:
 
-- Clients that rely on implicit sync wait for the GPU on the CPU for every
-  frame they hand to the compositor, and so does the compositor for every
-  frame it flips ([0004](0004-exported-writes-waited-out-on-the-cpu.md),
-  [0008](0008-scanout-buffers-get-gem-handles.md)).
+- A compositor waits for the GPU on the CPU for every frame it flips
+  ([0008](0008-scanout-buffers-get-gem-handles.md)).
+- A client with this Mesa on a compositor with an older one can show
+  unfinished frames if the compositor leaves the wait for the fence to the
+  driver, as sway and Xwayland do
+  ([0004](0004-exported-writes-carry-a-fence.md)).
 - A buffer written between the same two fences as one the client syncs
   explicitly is assumed to be synced explicitly too, and can tear if it is not
-  ([0004](0004-exported-writes-waited-out-on-the-cpu.md)).
+  ([0004](0004-exported-writes-carry-a-fence.md)).
 - In a process that decodes video on Intel, every locked allocation stays
   mapped until it is destroyed. A process that locks many large allocations
   once could fill the window these mappings come from

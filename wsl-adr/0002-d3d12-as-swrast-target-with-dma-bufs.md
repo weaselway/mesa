@@ -36,7 +36,7 @@ path is not taken. It remains the path without the module.
 
 - Clients render on the GPU and hand the compositor buffers without a CPU
   copy, also without dxgdrm.
-- The buffers are D3D12 shared handles, not dma-bufs (see 0003), and carry
-  no fence (see 0004).
+- The buffers are dma-bufs from dxgdrm that wrap D3D12 shared handles (see
+  0003), and carry the writer's fence (see 0004).
 - A swrast driver that advertises dma-buf export now changes how Wayland EGL
   behaves for it. d3d12 is the only one that does.
