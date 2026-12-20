@@ -157,6 +157,19 @@ dzn_sync_wait(struct vk_device *device,
 {
    struct dzn_device *ddev = container_of(device, struct dzn_device, vk);
 
+   /* Fence values are mapped to the CPU: skip the event when we are done. */
+   uint32_t done = 0;
+   for (uint32_t i = 0; i < wait_count; i++) {
+      struct dzn_sync *sync = container_of(waits[i].sync, struct dzn_sync, vk);
+      uint64_t value = (sync->vk.flags & VK_SYNC_IS_TIMELINE) ? waits[i].wait_value : 1;
+      if (ID3D12Fence_GetCompletedValue(sync->fence) >= value)
+         done++;
+   }
+   if (done == wait_count || (done && (wait_flags & VK_SYNC_WAIT_ANY)))
+      return VK_SUCCESS;
+   if (abs_timeout_ns == 0)
+      return VK_TIMEOUT;
+
 #ifdef _WIN32
    HANDLE event = CreateEventA(NULL, false, false, NULL);
    if (event == NULL)
