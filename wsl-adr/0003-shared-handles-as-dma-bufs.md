@@ -34,9 +34,9 @@ became exactly that request.
 
 - Both ends of a hand-off have to be this driver. Any other importer gets an
   fd it cannot use.
-- dzn's WSI images are real dma-bufs from dxgdrm that wrap a shared handle
-  (0013). The d3d12 importer asks dxgdrm for the handle first, so it takes
-  both kinds. d3d12's own exports are still plain shared handles.
+- d3d12's exports and dzn's WSI images (0013) are real dma-bufs from dxgdrm
+  that wrap a shared handle (dxgdrm ADR 0021). The d3d12 importer asks
+  dxgdrm for the handle first, so it also takes a plain shared handle.
 - Chromium's scanout buffers and Firefox's linear buffers allocate.
 - If dxgdrm ever maps the pixel memory of these buffers directly, LINEAR has
   to mean row-major again.
@@ -44,6 +44,6 @@ became exactly that request.
   `CreateSharedHandle` fails for it. `eglExportDMABUFImageMESA` reports this
   as `EGL_BAD_ALLOC`. It used to return success without setting the fds, and
   GTK then closed whatever its uninitialized fd array held.
-- `DMA_BUF_IOCTL_IMPORT_SYNC_FILE` and the other dma-buf ioctls fail on these
-  fds, so implicit sync is not available (see 0004).
+- `DMA_BUF_IOCTL_IMPORT_SYNC_FILE` and the other fence ioctls work on these
+  dma-bufs, which is how implicit sync works (see 0004). `mmap()` does not.
 - On the dxgdrm KMS node, scanout buffers follow 0008 instead.
