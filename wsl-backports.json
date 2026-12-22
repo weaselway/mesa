@@ -393,6 +393,11 @@
       "sha": "6374e9c267cd075c2ef996a6f399e37b1811619b",
       "subject": "d3d12: Invalidate bindings when writing QBO availability",
       "why": "In upstream 26.3.3; 26.2 has the bug too"
+    },
+    {
+      "sha": "cf28d2a1a06affae5d1dba143b065850a60a4e76",
+      "subject": "d3d12: Use cmdlist2 for QBO availability WriteBufferImmediate",
+      "why": "In upstream 26.3.3; 26.2 has the bug too"
     }
   ],
   "skip": [
