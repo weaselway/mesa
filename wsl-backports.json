@@ -343,6 +343,11 @@
       "sha": "f9e0cca9112ad2e5b330661d92f1bda7150fa4bb",
       "subject": "dzn: Re-apply dynamic depth bias after PSO changes",
       "why": "In upstream 26.3.3; 26.2 has the bug too"
+    },
+    {
+      "sha": "1801dca85da576d137b40db952bd42b22e03cf13",
+      "subject": "d3d12: fix PRIMITIVES_GENERATED query_resolve accumulation",
+      "why": "In upstream 26.3.3; 26.2 has the bug too"
     }
   ],
   "skip": [
