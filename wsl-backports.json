@@ -378,6 +378,11 @@
       "sha": "966fcf68de79698fabd89cff1086c37cc6a8da26",
       "subject": "d3d12: Avoid destroying queries while holding submit_mutex",
       "why": "In upstream 26.3.3; 26.2 has the bug too"
+    },
+    {
+      "sha": "e41bb37158d792b97635e3261bdcfbec3b91161f",
+      "subject": "d3d12: Dirty compute shader stage in d3d12_memory_barrier()",
+      "why": "In upstream 26.3.3; 26.2 has the bug too"
     }
   ],
   "skip": [
