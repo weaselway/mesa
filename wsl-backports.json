@@ -403,6 +403,11 @@
       "sha": "c54826921c341371ede96d5e6d980e66dbc5a741",
       "subject": "d3d12: Disable predication around QBO availability WriteBufferImmediate",
       "why": "In upstream 26.3.3; 26.2 has the bug too"
+    },
+    {
+      "sha": "fade12e4491e1ca12cd2aad07ee5b40bdf1624d8",
+      "subject": "d3d12: Scope initial_api_prim across primconvert and blits",
+      "why": "In upstream 26.3.3; 26.2 has the bug too"
     }
   ],
   "skip": [
