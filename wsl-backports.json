@@ -1,7 +1,6 @@
 {
   "branches": [
-    "mesa-26.2.8-wsl",
-    "mesa-26.3.2-wsl"
+    "mesa-26.2.8-wsl"
   ],
   "upstream": [
     {
@@ -338,11 +337,6 @@
   "skip": [
     {
       "branch": "mesa-26.2.8-wsl",
-      "subject": "d3d12: index tex_swizzle_state by start_slot + i in set_sampler_views",
-      "why": "Our \"d3d12: fix slot indexing and valid ranges in resource binding\" already contains this change"
-    },
-    {
-      "branch": "mesa-26.3.2-wsl",
       "subject": "d3d12: index tex_swizzle_state by start_slot + i in set_sampler_views",
       "why": "Our \"d3d12: fix slot indexing and valid ranges in resource binding\" already contains this change"
     }
