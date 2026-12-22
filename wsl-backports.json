@@ -353,6 +353,11 @@
       "sha": "34cfe73afd5c981b9531d27b9d7cb5333b7e03f5",
       "subject": "d3d12: fix SO overflow multi-slot and rollover accumulation",
       "why": "In upstream 26.3.3; 26.2 has the bug too"
+    },
+    {
+      "sha": "350cfbcd64da80f146440749ed54f744eb872091",
+      "subject": "d3d12: Clean up subqueries on failure in d3d12_create_query",
+      "why": "In upstream 26.3.3; 26.2 has the bug too"
     }
   ],
   "skip": [
