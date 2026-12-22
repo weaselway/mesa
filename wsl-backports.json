@@ -383,6 +383,11 @@
       "sha": "e41bb37158d792b97635e3261bdcfbec3b91161f",
       "subject": "d3d12: Dirty compute shader stage in d3d12_memory_barrier()",
       "why": "In upstream 26.3.3; 26.2 has the bug too"
+    },
+    {
+      "sha": "41ec5d78814da41b797ad6b3e8baacc09f324eb0",
+      "subject": "d3d12: Fix off-by-one Y coordinate in flipped MSAA stencil resolve",
+      "why": "In upstream 26.3.3; 26.2 has the bug too"
     }
   ],
   "skip": [
