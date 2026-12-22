@@ -398,6 +398,11 @@
       "sha": "cf28d2a1a06affae5d1dba143b065850a60a4e76",
       "subject": "d3d12: Use cmdlist2 for QBO availability WriteBufferImmediate",
       "why": "In upstream 26.3.3; 26.2 has the bug too"
+    },
+    {
+      "sha": "c54826921c341371ede96d5e6d980e66dbc5a741",
+      "subject": "d3d12: Disable predication around QBO availability WriteBufferImmediate",
+      "why": "In upstream 26.3.3; 26.2 has the bug too"
     }
   ],
   "skip": [
