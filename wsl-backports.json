@@ -408,6 +408,11 @@
       "sha": "fade12e4491e1ca12cd2aad07ee5b40bdf1624d8",
       "subject": "d3d12: Scope initial_api_prim across primconvert and blits",
       "why": "In upstream 26.3.3; 26.2 has the bug too"
+    },
+    {
+      "sha": "5527cc39f76c408c60aa7c742ed0d77f8fc6e782",
+      "subject": "d3d12: Lower FS gl_PrimitiveID for decomposed quads",
+      "why": "In upstream 26.3.3; 26.2 has the bug too"
     }
   ],
   "skip": [
