@@ -363,6 +363,11 @@
       "sha": "5c49788cb43111f3674aa49207b3002e70d18ec0",
       "subject": "d3d12: Check create_query and get_query_result in d3d12_get_timestamp",
       "why": "In upstream 26.3.3; 26.2 has the bug too"
+    },
+    {
+      "sha": "032a2383a7641bef0bd2c56ff6d7cd4a7b17c710",
+      "subject": "d3d12: flush stream output fill buffer before SOSetTargets",
+      "why": "In upstream 26.3.3; 26.2 has the bug too"
     }
   ],
   "skip": [
