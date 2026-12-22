@@ -338,6 +338,11 @@
       "sha": "926746163afd1a79b2789465d197121a3d583aed",
       "subject": "microsoft/compiler: Drop redundant TES input retention in is_dead_in_variable()",
       "why": "In upstream 26.3.3; 26.2 has the bug too"
+    },
+    {
+      "sha": "f9e0cca9112ad2e5b330661d92f1bda7150fa4bb",
+      "subject": "dzn: Re-apply dynamic depth bias after PSO changes",
+      "why": "In upstream 26.3.3; 26.2 has the bug too"
     }
   ],
   "skip": [
