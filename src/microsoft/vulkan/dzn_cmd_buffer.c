@@ -6763,8 +6763,9 @@ VKAPI_ATTR void VKAPI_CALL
 dzn_CmdSetDepthBiasEnable(VkCommandBuffer commandBuffer, VkBool32 depthBiasEnable)
 {
    VK_FROM_HANDLE(dzn_cmd_buffer, cmdbuf, commandBuffer);
+   struct dzn_physical_device *pdev = container_of(cmdbuf->vk.base.device->physical, struct dzn_physical_device, vk);
    DZN_SET_DYN_STATE(cmdbuf, depth_bias_enable, !!depthBiasEnable);
-   if (cmdbuf->cmdlist9)
+   if (pdev->options16.DynamicDepthBiasSupported)
       cmdbuf->state.dirty |= DZN_CMD_DIRTY_DEPTH_BIAS;
 }
 

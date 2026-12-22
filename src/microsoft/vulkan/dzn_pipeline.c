@@ -2341,8 +2341,10 @@ dzn_graphics_pipeline_create(struct dzn_device *device,
             pipeline->zsa.depth_bounds.dynamic = true;
             break;
          case VK_DYNAMIC_STATE_DEPTH_BIAS:
+            /* depthBiasEnable is ignored if it is dynamic, too. */
             if (pCreateInfo->pRasterizationState &&
-                pCreateInfo->pRasterizationState->depthBiasEnable) {
+                (pCreateInfo->pRasterizationState->depthBiasEnable ||
+                 dzn_graphics_pipeline_has_dynamic_state(pCreateInfo, VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE))) {
                pipeline->zsa.dynamic_depth_bias = true;
                if (pdev->options16.DynamicDepthBiasSupported) {
                   *flags |= D3D12_PIPELINE_STATE_FLAG_DYNAMIC_DEPTH_BIAS;
