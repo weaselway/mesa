@@ -358,6 +358,11 @@
       "sha": "350cfbcd64da80f146440749ed54f744eb872091",
       "subject": "d3d12: Clean up subqueries on failure in d3d12_create_query",
       "why": "In upstream 26.3.3; 26.2 has the bug too"
+    },
+    {
+      "sha": "5c49788cb43111f3674aa49207b3002e70d18ec0",
+      "subject": "d3d12: Check create_query and get_query_result in d3d12_get_timestamp",
+      "why": "In upstream 26.3.3; 26.2 has the bug too"
     }
   ],
   "skip": [
