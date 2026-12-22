@@ -388,6 +388,11 @@
       "sha": "41ec5d78814da41b797ad6b3e8baacc09f324eb0",
       "subject": "d3d12: Fix off-by-one Y coordinate in flipped MSAA stencil resolve",
       "why": "In upstream 26.3.3; 26.2 has the bug too"
+    },
+    {
+      "sha": "6374e9c267cd075c2ef996a6f399e37b1811619b",
+      "subject": "d3d12: Invalidate bindings when writing QBO availability",
+      "why": "In upstream 26.3.3; 26.2 has the bug too"
     }
   ],
   "skip": [
