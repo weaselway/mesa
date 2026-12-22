@@ -373,6 +373,11 @@
       "sha": "09268eadc6a88108855e159baa071f91a2fbfee0",
       "subject": "d3d12: upload SO fill buffer counts via stream_uploader",
       "why": "In upstream 26.3.3; 26.2 has the bug too"
+    },
+    {
+      "sha": "966fcf68de79698fabd89cff1086c37cc6a8da26",
+      "subject": "d3d12: Avoid destroying queries while holding submit_mutex",
+      "why": "In upstream 26.3.3; 26.2 has the bug too"
     }
   ],
   "skip": [
