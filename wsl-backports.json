@@ -368,6 +368,11 @@
       "sha": "032a2383a7641bef0bd2c56ff6d7cd4a7b17c710",
       "subject": "d3d12: flush stream output fill buffer before SOSetTargets",
       "why": "In upstream 26.3.3; 26.2 has the bug too"
+    },
+    {
+      "sha": "09268eadc6a88108855e159baa071f91a2fbfee0",
+      "subject": "d3d12: upload SO fill buffer counts via stream_uploader",
+      "why": "In upstream 26.3.3; 26.2 has the bug too"
     }
   ],
   "skip": [
