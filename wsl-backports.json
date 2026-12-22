@@ -413,6 +413,11 @@
       "sha": "5527cc39f76c408c60aa7c742ed0d77f8fc6e782",
       "subject": "d3d12: Lower FS gl_PrimitiveID for decomposed quads",
       "why": "In upstream 26.3.3; 26.2 has the bug too"
+    },
+    {
+      "sha": "b7cc7c9127a10ba94ce394da392ede28481c4f1f",
+      "subject": "dzn: Clamp descriptor copy count to remaining descriptorCount",
+      "why": "In upstream 26.3.3; 26.2 has the bug too"
     }
   ],
   "skip": [
